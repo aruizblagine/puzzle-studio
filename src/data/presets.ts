@@ -11,7 +11,7 @@ import type {
   ElementPlacementsConfig,
   GeneratorConfig,
   GradientDirection,
-  PuzzleThemeId,
+  PresetThemeId,
   SavedActivity,
   ThemePalette,
 } from '../types/puzzle';
@@ -64,7 +64,7 @@ export const GRADIENT_PRESETS: {
   { id: 'sand', name: 'Arena', colors: ['#FEFCE8', '#FEF3C7'], direction: 'to-b' },
 ];
 
-export const THEME_PALETTES: Record<PuzzleThemeId, ThemePalette> = {
+export const THEME_PALETTES: Record<PresetThemeId, ThemePalette> = {
   classic: {
     id: 'classic',
     name: 'Tinta Clásica',
@@ -115,7 +115,150 @@ export const THEME_PALETTES: Record<PuzzleThemeId, ThemePalette> = {
     solutionFill: '#E2E8F0',
     solutionText: '#1E293B',
   },
+  indigo: {
+    id: 'indigo',
+    name: 'Índigo Profundo',
+    primary: '#312E81',
+    accent: '#4F46E5',
+    surfaceTint: '#EEF2FF',
+    border: '#C7D2FE',
+    solutionFill: '#E0E7FF',
+    solutionText: '#3730A3',
+  },
+  teal: {
+    id: 'teal',
+    name: 'Turquesa Mineral',
+    primary: '#134E4A',
+    accent: '#0D9488',
+    surfaceTint: '#F0FDFA',
+    border: '#99F6E4',
+    solutionFill: '#CCFBF1',
+    solutionText: '#115E59',
+  },
+  ruby: {
+    id: 'ruby',
+    name: 'Carmesí Rubí',
+    primary: '#881337',
+    accent: '#E11D48',
+    surfaceTint: '#FFF1F2',
+    border: '#FECDD3',
+    solutionFill: '#FFE4E6',
+    solutionText: '#9F1239',
+  },
+  violet: {
+    id: 'violet',
+    name: 'Violeta Real',
+    primary: '#4C1D95',
+    accent: '#7C3AED',
+    surfaceTint: '#F5F3FF',
+    border: '#DDD6FE',
+    solutionFill: '#EDE9FE',
+    solutionText: '#5B21B6',
+  },
+  amber: {
+    id: 'amber',
+    name: 'Ámbar Dorado',
+    primary: '#78350F',
+    accent: '#D97706',
+    surfaceTint: '#FFFBEB',
+    border: '#FDE68A',
+    solutionFill: '#FEF3C7',
+    solutionText: '#92400E',
+  },
+  ocean: {
+    id: 'ocean',
+    name: 'Cian Oceánico',
+    primary: '#164E63',
+    accent: '#0891B2',
+    surfaceTint: '#ECFEFF',
+    border: '#A5F3FC',
+    solutionFill: '#CFFAFE',
+    solutionText: '#155E75',
+  },
+  plum: {
+    id: 'plum',
+    name: 'Ciruela Suave',
+    primary: '#581C87',
+    accent: '#9333EA',
+    surfaceTint: '#FAF5FF',
+    border: '#E9D5FF',
+    solutionFill: '#F3E8FF',
+    solutionText: '#6B21A8',
+  },
 };
+
+export const PRESET_THEME_IDS: PresetThemeId[] = [
+  'classic',
+  'cobalt',
+  'indigo',
+  'ocean',
+  'teal',
+  'forest',
+  'amber',
+  'terracotta',
+  'ruby',
+  'violet',
+  'plum',
+  'slate',
+];
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const cleaned = hex.trim().replace(/^#/, '');
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : cleaned;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function mixWithWhite(hex: string, whiteRatio: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return '#EFF6FF';
+  const [r, g, b] = rgb.map((ch) =>
+    Math.round(ch + (255 - ch) * Math.max(0, Math.min(1, whiteRatio)))
+  );
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+export function normalizeHexColor(raw: string, fallback: string): string {
+  const rgb = parseHexRgb(raw);
+  if (!rgb) return fallback;
+  return `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+export function resolveThemePalette(
+  design: Pick<DesignConfig, 'theme' | 'customPalette'>
+): ThemePalette {
+  if (design.theme === 'custom') {
+    const primary = normalizeHexColor(
+      design.customPalette?.primary ?? '#1E3A8A',
+      '#1E3A8A'
+    );
+    const accent = normalizeHexColor(
+      design.customPalette?.accent ?? '#3B82F6',
+      '#3B82F6'
+    );
+    return {
+      id: 'custom',
+      name: 'Personalizada',
+      primary,
+      accent,
+      surfaceTint: mixWithWhite(accent, 0.91),
+      border: mixWithWhite(accent, 0.68),
+      solutionFill: mixWithWhite(accent, 0.83),
+      solutionText: primary,
+    };
+  }
+  return THEME_PALETTES[design.theme] ?? THEME_PALETTES.cobalt;
+}
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   wordsearch: 'Sopa de Letras',

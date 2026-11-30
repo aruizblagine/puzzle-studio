@@ -7,7 +7,7 @@ import {
   Move,
   RefreshCw,
 } from 'lucide-react';
-import { DEFAULT_ELEMENT_PLACEMENTS, THEME_PALETTES } from '../data/presets';
+import { DEFAULT_ELEMENT_PLACEMENTS, resolveThemePalette } from '../data/presets';
 import type {
   DesignConfig,
   ElementPlacementsConfig,
@@ -113,7 +113,7 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
   onUpdateDesign,
   onRegenerate,
 }) => {
-  const palette = THEME_PALETTES[design.theme];
+  const palette = resolveThemePalette(design);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const elementRefs = useRef<Partial<Record<TextElementId, HTMLElement | null>>>({});
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);

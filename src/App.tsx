@@ -30,6 +30,64 @@ import type {
 import { resolveFontId } from './utils/typography';
 
 const STORAGE_KEY = 'puzzle_studio_library_v1';
+const MAX_DESIGN_HISTORY = 60;
+
+interface DesignHistoryState {
+  current: DesignConfig;
+  past: DesignConfig[];
+  future: DesignConfig[];
+}
+
+function buildVisualResetDesign(current: DesignConfig, type: ActivityType): DesignConfig {
+  const base = createDefaultDesign(type);
+  return {
+    ...base,
+    font: resolveFontId(base.font, type),
+    title: current.title,
+    subtitle: current.subtitle,
+    instructions: current.instructions,
+    footerNote: current.footerNote,
+  };
+}
+
+function getContinuousSignature(
+  prev: DesignConfig,
+  patch: Partial<DesignConfig>
+): string | null {
+  const keys = Object.keys(patch).sort();
+  if (keys.length === 0) return null;
+
+  if (keys.length === 1) {
+    const key = keys[0];
+    if (
+      key === 'title' ||
+      key === 'subtitle' ||
+      key === 'instructions' ||
+      key === 'footerNote' ||
+      key === 'cellScale' ||
+      key === 'elementPlacements' ||
+      key === 'customPalette'
+    ) {
+      return key;
+    }
+    if (key === 'background' && patch.background) {
+      const prevBg = prev.background;
+      const nextBg = patch.background;
+      if (
+        prevBg &&
+        prevBg.mode === nextBg.mode &&
+        prevBg.patternVariant === nextBg.patternVariant &&
+        prevBg.gradientDirection === nextBg.gradientDirection &&
+        prevBg.imageFit === nextBg.imageFit &&
+        prevBg.imageDataUrl === nextBg.imageDataUrl
+      ) {
+        return `background:${nextBg.mode}`;
+      }
+      return null;
+    }
+  }
+  return null;
+}
 
 function buildPuzzleFromConfig(type: ActivityType, cfg: GeneratorConfig): PuzzleData {
   switch (type) {
@@ -77,9 +135,12 @@ export function App() {
   const [generatorConfig, setGeneratorConfig] = useState<GeneratorConfig>(
     initialActivity?.generatorConfig ?? DEFAULT_GENERATOR_CONFIG
   );
-  const [design, setDesign] = useState<DesignConfig>(
-    initialActivity?.design ?? createDefaultDesign('wordsearch')
-  );
+  const [designState, setDesignState] = useState<DesignHistoryState>(() => ({
+    current: initialActivity?.design ?? createDefaultDesign('wordsearch'),
+    past: [],
+    future: [],
+  }));
+  const design = designState.current;
   const [puzzleData, setPuzzleData] = useState<PuzzleData>(
     () =>
       initialActivity?.data ??
@@ -93,6 +154,7 @@ export function App() {
   latestActivityTypeRef.current = activityType;
   const latestConfigRef = useRef(generatorConfig);
   latestConfigRef.current = generatorConfig;
+  const lastContinuousRef = useRef<{ sig: string; at: number } | null>(null);
 
   useEffect(() => {
     try {
@@ -102,15 +164,87 @@ export function App() {
     }
   }, [library]);
 
+  const handleUndoDesign = () => {
+    lastContinuousRef.current = null;
+    setDesignState((prev) => {
+      if (prev.past.length === 0) return prev;
+      const previous = prev.past[prev.past.length - 1];
+      return {
+        current: previous,
+        past: prev.past.slice(0, -1),
+        future: [prev.current, ...prev.future].slice(0, MAX_DESIGN_HISTORY),
+      };
+    });
+  };
+
+  const handleRedoDesign = () => {
+    lastContinuousRef.current = null;
+    setDesignState((prev) => {
+      if (prev.future.length === 0) return prev;
+      const next = prev.future[0];
+      return {
+        current: next,
+        past: [...prev.past, prev.current].slice(-MAX_DESIGN_HISTORY),
+        future: prev.future.slice(1),
+      };
+    });
+  };
+
+  const handleResetDesign = () => {
+    lastContinuousRef.current = null;
+    setSelectedTextElement(null);
+    setDesignState((prev) => {
+      const reset = buildVisualResetDesign(prev.current, latestActivityTypeRef.current);
+      if (JSON.stringify(prev.current) === JSON.stringify(reset)) return prev;
+      return {
+        current: reset,
+        past: [...prev.past, prev.current].slice(-MAX_DESIGN_HISTORY),
+        future: [],
+      };
+    });
+  };
+
+  useEffect(() => {
+    if (view !== 'editor') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoDesign();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleRedoDesign();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view]);
+
   const handleSelectType = (nextType: ActivityType) => {
     latestActivityTypeRef.current = nextType;
     setActivityType(nextType);
     setActiveId(null);
     setSelectedTextElement(null);
+    lastContinuousRef.current = null;
     const nextDesign = createDefaultDesign(nextType);
-    setDesign({
-      ...nextDesign,
-      font: resolveFontId(nextDesign.font, nextType),
+    setDesignState({
+      current: {
+        ...nextDesign,
+        font: resolveFontId(nextDesign.font, nextType),
+      },
+      past: [],
+      future: [],
     });
     setPuzzleData(buildPuzzleFromConfig(nextType, latestConfigRef.current));
   };
@@ -129,17 +263,43 @@ export function App() {
   };
 
   const handleUpdateDesign = (patch: Partial<DesignConfig>) => {
-    setDesign((prev) => ({ ...prev, ...patch }));
+    const now = Date.now();
+    setDesignState((prev) => {
+      const next = { ...prev.current, ...patch };
+      if (JSON.stringify(prev.current) === JSON.stringify(next)) return prev;
+
+      const sig = getContinuousSignature(prev.current, patch);
+      const shouldCoalesce =
+        sig !== null &&
+        lastContinuousRef.current?.sig === sig &&
+        now - lastContinuousRef.current.at < 450 &&
+        prev.past.length > 0;
+
+      lastContinuousRef.current = sig ? { sig, at: now } : null;
+
+      return {
+        current: next,
+        past: shouldCoalesce
+          ? prev.past
+          : [...prev.past, prev.current].slice(-MAX_DESIGN_HISTORY),
+        future: [],
+      };
+    });
   };
 
   const handleMoveBlock = (blockId: WorksheetBlockId, direction: -1 | 1) => {
-    setDesign((prev) => {
-      const idx = prev.blockOrder.indexOf(blockId);
+    lastContinuousRef.current = null;
+    setDesignState((prev) => {
+      const idx = prev.current.blockOrder.indexOf(blockId);
       const target = idx + direction;
-      if (idx === -1 || target < 0 || target >= prev.blockOrder.length) return prev;
-      const copy = [...prev.blockOrder];
+      if (idx === -1 || target < 0 || target >= prev.current.blockOrder.length) return prev;
+      const copy = [...prev.current.blockOrder];
       [copy[idx], copy[target]] = [copy[target], copy[idx]];
-      return { ...prev, blockOrder: copy };
+      return {
+        current: { ...prev.current, blockOrder: copy },
+        past: [...prev.past, prev.current].slice(-MAX_DESIGN_HISTORY),
+        future: [],
+      };
     });
   };
 
@@ -166,13 +326,18 @@ export function App() {
     setActiveId(item.id);
     setActivityType(item.type);
     setSelectedTextElement(null);
+    lastContinuousRef.current = null;
     setGeneratorConfig({
       ...DEFAULT_GENERATOR_CONFIG,
       ...item.generatorConfig,
     });
-    setDesign({
-      ...createDefaultDesign(item.type),
-      ...item.design,
+    setDesignState({
+      current: {
+        ...createDefaultDesign(item.type),
+        ...item.design,
+      },
+      past: [],
+      future: [],
     });
     setPuzzleData(item.data);
     setView('editor');
@@ -187,6 +352,11 @@ export function App() {
     setLibrary((prev) => [item, ...prev]);
     handleLoadItem(item);
   };
+
+  const canUndoDesign = designState.past.length > 0;
+  const canRedoDesign = designState.future.length > 0;
+  const canResetDesign =
+    JSON.stringify(design) !== JSON.stringify(buildVisualResetDesign(design, activityType));
 
   const navItems: { id: WorkspaceView; label: string }[] = [
     { id: 'generator', label: 'Generador' },
@@ -325,13 +495,19 @@ export function App() {
 
         {view === 'editor' && (
           <div className="print-layout-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="no-print lg:col-span-4 xl:col-span-3">
+            <div className="no-print lg:col-span-4 xl:col-span-3 lg:sticky lg:top-20 lg:self-start">
               <DesignPanel
                 activityType={activityType}
                 design={design}
                 selectedTextElement={selectedTextElement}
+                canUndo={canUndoDesign}
+                canRedo={canRedoDesign}
+                canReset={canResetDesign}
                 onSelectTextElement={setSelectedTextElement}
                 onUpdateDesign={handleUpdateDesign}
+                onUndo={handleUndoDesign}
+                onRedo={handleRedoDesign}
+                onResetDesign={handleResetDesign}
               />
             </div>
             <div className="print-canvas-col lg:col-span-8 xl:col-span-9">

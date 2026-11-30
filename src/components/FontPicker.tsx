@@ -131,7 +131,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
         <div
           data-font-picker-popover="true"
           className={`absolute z-50 mt-1.5 rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/15 overflow-hidden ${
-            compact ? 'left-0 w-[290px]' : 'left-0 right-0 min-w-[260px]'
+            compact ? 'left-0 w-[290px]' : 'left-0 right-0'
           }`}
         >
           <div className="p-2 border-b border-slate-100 space-y-2 bg-slate-50/70">

@@ -1,4 +1,4 @@
-import { DEFAULT_ELEMENT_PLACEMENTS, THEME_PALETTES } from '../data/presets';
+import { DEFAULT_ELEMENT_PLACEMENTS, resolveThemePalette } from '../data/presets';
 import type {
   DesignConfig,
   ElementPlacementsConfig,
@@ -53,7 +53,7 @@ const SVG_SOLUTION_COLORS = [
 ];
 
 export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): string {
-  const palette = THEME_PALETTES[design.theme];
+  const palette = resolveThemePalette(design);
   const fontStack = getSvgFontFamily(resolveFontId(design.font, data.type));
 
   const isPortrait = design.orientation === 'portrait';

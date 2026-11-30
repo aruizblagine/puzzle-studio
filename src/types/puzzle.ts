@@ -2,7 +2,26 @@ export type ActivityType = 'wordsearch' | 'crossword' | 'sudoku' | 'maze';
 
 export type WorkspaceView = 'generator' | 'editor' | 'play' | 'library';
 
-export type PuzzleThemeId = 'classic' | 'cobalt' | 'forest' | 'terracotta' | 'slate';
+export type PresetThemeId =
+  | 'classic'
+  | 'cobalt'
+  | 'forest'
+  | 'terracotta'
+  | 'slate'
+  | 'indigo'
+  | 'teal'
+  | 'ruby'
+  | 'violet'
+  | 'amber'
+  | 'ocean'
+  | 'plum';
+
+export type PuzzleThemeId = PresetThemeId | 'custom';
+
+export interface CustomPaletteConfig {
+  primary: string;
+  accent: string;
+}
 
 export type FontFamilyId =
   | 'sans'
@@ -202,6 +221,7 @@ export interface DesignConfig {
   showFooter?: boolean;
   showSolution: boolean;
   theme: PuzzleThemeId;
+  customPalette?: CustomPaletteConfig;
   font: FontFamilyId;
   gridFont?: 'sans' | 'serif' | 'mono';
   borderStyle: BorderStyle;

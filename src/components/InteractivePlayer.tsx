@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RefreshCw, RotateCcw } from 'lucide-react';
-import { THEME_PALETTES } from '../data/presets';
+import { resolveThemePalette } from '../data/presets';
 import type { DesignConfig, PuzzleData } from '../types/puzzle';
 
 interface InteractivePlayerProps {
@@ -23,7 +23,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   allowReverse,
   onRegenerate,
 }) => {
-  const palette = THEME_PALETTES[design.theme];
+  const palette = resolveThemePalette(design);
 
   // Word Search state
   const [selectedPath, setSelectedPath] = useState<GridCoord[]>([]);

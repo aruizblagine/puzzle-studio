@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -6,17 +6,26 @@ import {
   Bold,
   Italic,
   Minus,
+  Pipette,
   Plus,
+  Redo2,
+  RotateCcw,
   Underline,
+  Undo2,
 } from 'lucide-react';
-import { DEFAULT_ELEMENT_PLACEMENTS, THEME_PALETTES } from '../data/presets';
+import {
+  DEFAULT_ELEMENT_PLACEMENTS,
+  normalizeHexColor,
+  PRESET_THEME_IDS,
+  resolveThemePalette,
+  THEME_PALETTES,
+} from '../data/presets';
 import type {
   ActivityType,
   DesignConfig,
   ElementPlacementsConfig,
   FontFamilyId,
   HorizontalAlign,
-  PuzzleThemeId,
   TextElementId,
   TextElementStyle,
 } from '../types/puzzle';
@@ -33,21 +42,104 @@ import {
 import { BackgroundPicker } from './BackgroundPicker';
 import { FontPicker } from './FontPicker';
 
+interface EyeDropperResult {
+  sRGBHex: string;
+}
+
+interface EyeDropperCtor {
+  new (): {
+    open: () => Promise<EyeDropperResult>;
+  };
+}
+
+function getEyeDropperCtor(): EyeDropperCtor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as Window & { EyeDropper?: EyeDropperCtor };
+  return win.EyeDropper ?? null;
+}
+
 interface DesignPanelProps {
   activityType: ActivityType;
   design: DesignConfig;
   selectedTextElement: TextElementId | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  canReset: boolean;
   onSelectTextElement: (id: TextElementId | null) => void;
   onUpdateDesign: (patch: Partial<DesignConfig>) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onResetDesign: () => void;
 }
 
 export const DesignPanel: React.FC<DesignPanelProps> = ({
   activityType,
   design,
   selectedTextElement,
+  canUndo,
+  canRedo,
+  canReset,
   onSelectTextElement,
   onUpdateDesign,
+  onUndo,
+  onRedo,
+  onResetDesign,
 }) => {
+  const activePalette = resolveThemePalette(design);
+  const customPrimary = normalizeHexColor(
+    design.customPalette?.primary ?? activePalette.primary,
+    '#1E3A8A'
+  );
+  const customAccent = normalizeHexColor(
+    design.customPalette?.accent ?? activePalette.accent,
+    '#3B82F6'
+  );
+  const [primaryHexInput, setPrimaryHexInput] = useState(customPrimary);
+  const [accentHexInput, setAccentHexInput] = useState(customAccent);
+  const eyeDropperAvailable = getEyeDropperCtor() !== null;
+
+  useEffect(() => {
+    setPrimaryHexInput(customPrimary);
+  }, [customPrimary]);
+
+  useEffect(() => {
+    setAccentHexInput(customAccent);
+  }, [customAccent]);
+
+  const handleSelectCustomTheme = () => {
+    onUpdateDesign({
+      theme: 'custom',
+      customPalette: design.customPalette ?? {
+        primary: activePalette.primary,
+        accent: activePalette.accent,
+      },
+    });
+  };
+
+  const handleUpdateCustomColor = (field: 'primary' | 'accent', hex: string) => {
+    onUpdateDesign({
+      ...(design.theme !== 'custom' ? { theme: 'custom' as const } : {}),
+      customPalette: {
+        primary: field === 'primary' ? hex : customPrimary,
+        accent: field === 'accent' ? hex : customAccent,
+      },
+    });
+  };
+
+  const handlePickCustomEyeDropper = async (field: 'primary' | 'accent') => {
+    const Ctor = getEyeDropperCtor();
+    if (!Ctor) return;
+    try {
+      const result = await new Ctor().open();
+      const hex = normalizeHexColor(
+        result.sRGBHex,
+        field === 'primary' ? customPrimary : customAccent
+      );
+      handleUpdateCustomColor(field, hex);
+    } catch {
+      // Cancelled by user
+    }
+  };
   const placements: ElementPlacementsConfig = {
     title: {
       ...DEFAULT_ELEMENT_PLACEMENTS.title,
@@ -93,9 +185,49 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
   };
 
   return (
-    <aside className="bg-white border border-slate-200 rounded-xl p-5 space-y-6">
-      <div className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Contenido de la lámina</h2>
+    <aside className="bg-white border border-slate-200 rounded-xl flex flex-col lg:max-h-[calc(100vh-6rem)] overflow-hidden">
+      <div className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onUndo}
+            disabled={!canUndo}
+            title="Deshacer último cambio (Ctrl+Z)"
+            aria-label="Deshacer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Deshacer</span>
+          </button>
+          <button
+            type="button"
+            onClick={onRedo}
+            disabled={!canRedo}
+            title="Rehacer cambio (Ctrl+Y)"
+            aria-label="Rehacer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+            <span>Rehacer</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onResetDesign}
+          disabled={!canReset}
+          title="Restablecer configuración visual inicial sin perder el contenido"
+          aria-label="Restablecer diseño"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50/50 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Restablecer</span>
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-6">
+        <div className="space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">Contenido de la lámina</h2>
 
         <div className="space-y-1.5">
           <label htmlFor="design-title" className="block text-xs font-medium text-slate-700">
@@ -154,8 +286,8 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
 
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-slate-900">Paleta cromática</h3>
-        <div className="grid grid-cols-1 gap-2">
-          {(Object.keys(THEME_PALETTES) as PuzzleThemeId[]).map((themeId) => {
+        <div className="grid grid-cols-2 gap-1.5">
+          {PRESET_THEME_IDS.map((themeId) => {
             const palette = THEME_PALETTES[themeId];
             const active = design.theme === themeId;
             return (
@@ -163,20 +295,21 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
                 key={themeId}
                 type="button"
                 onClick={() => onUpdateDesign({ theme: themeId })}
-                className={`flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                title={palette.name}
+                className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-[11px] font-medium transition-colors ${
                   active
-                    ? 'border-blue-700 bg-blue-50/60 text-slate-900'
+                    ? 'border-blue-700 bg-blue-50/70 text-slate-900'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                <span>{palette.name}</span>
-                <span className="flex items-center gap-1.5">
+                <span className="truncate text-left">{palette.name}</span>
+                <span className="flex items-center gap-1 shrink-0">
                   <span
-                    className="w-3.5 h-3.5 rounded-sm border border-black/10"
+                    className="w-3 h-3 rounded-sm border border-black/10"
                     style={{ backgroundColor: palette.primary }}
                   />
                   <span
-                    className="w-3.5 h-3.5 rounded-sm border border-black/10"
+                    className="w-3 h-3 rounded-sm border border-black/10"
                     style={{ backgroundColor: palette.accent }}
                   />
                 </span>
@@ -184,6 +317,105 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
             );
           })}
         </div>
+
+        <button
+          type="button"
+          onClick={handleSelectCustomTheme}
+          className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+            design.theme === 'custom'
+              ? 'border-blue-700 bg-blue-50/70 text-slate-900'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <span>Personalizada</span>
+          <span className="flex items-center gap-1.5">
+            <span
+              className="w-3.5 h-3.5 rounded-sm border border-black/10"
+              style={{ backgroundColor: customPrimary }}
+            />
+            <span
+              className="w-3.5 h-3.5 rounded-sm border border-black/10"
+              style={{ backgroundColor: customAccent }}
+            />
+          </span>
+        </button>
+
+        {design.theme === 'custom' && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            {(
+              [
+                {
+                  field: 'primary' as const,
+                  label: 'Tono principal',
+                  colorValue: customPrimary,
+                  hexValue: primaryHexInput,
+                  setHexValue: setPrimaryHexInput,
+                },
+                {
+                  field: 'accent' as const,
+                  label: 'Tono secundario',
+                  colorValue: customAccent,
+                  hexValue: accentHexInput,
+                  setHexValue: setAccentHexInput,
+                },
+              ] as const
+            ).map((item) => (
+              <div key={item.field} className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">
+                  {item.label}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    title={`Seleccionar ${item.label.toLowerCase()}`}
+                    className="relative flex items-center justify-center w-8 h-8 rounded-lg border border-slate-300 overflow-hidden cursor-pointer shrink-0 bg-white"
+                  >
+                    <input
+                      type="color"
+                      value={item.colorValue}
+                      onChange={(e) => {
+                        const next = e.target.value.toUpperCase();
+                        item.setHexValue(next);
+                        handleUpdateCustomColor(item.field, next);
+                      }}
+                      aria-label={item.label}
+                      className="absolute inset-0 w-11 h-11 -m-1.5 cursor-pointer border-0"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={item.hexValue}
+                    maxLength={7}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      item.setHexValue(val);
+                      const cleaned = val.trim().replace(/^#/, '');
+                      if (/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(cleaned)) {
+                        handleUpdateCustomColor(
+                          item.field,
+                          normalizeHexColor(val, item.colorValue)
+                        );
+                      }
+                    }}
+                    placeholder="#1E3A8A"
+                    aria-label={`Código HEX de ${item.label.toLowerCase()}`}
+                    className="flex-1 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                  />
+                  {eyeDropperAvailable && (
+                    <button
+                      type="button"
+                      onClick={() => handlePickCustomEyeDropper(item.field)}
+                      title="Elegir color de la pantalla"
+                      aria-label={`Cuentagotas para ${item.label.toLowerCase()}`}
+                      className="p-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+                    >
+                      <Pipette className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <hr className="border-slate-200" />
@@ -317,9 +549,9 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
                             (activeElement === 'title' ||
                             activeElement === 'wordBankTitle' ||
                             activeElement === 'cluesTitle'
-                              ? THEME_PALETTES[design.theme].primary
+                              ? activePalette.primary
                               : activeElement === 'subtitle'
-                                ? THEME_PALETTES[design.theme].accent
+                                ? activePalette.accent
                                 : activeElement === 'footer'
                                   ? '#64748B'
                                   : '#334155')
@@ -722,6 +954,7 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
             );
           })}
         </div>
+      </div>
       </div>
     </aside>
   );
