@@ -6,18 +6,27 @@ import type { DesignConfig, PuzzleData } from '../types/puzzle';
 interface InteractivePlayerProps {
   data: PuzzleData;
   design: DesignConfig;
+  allowDiagonal?: boolean;
+  allowReverse?: boolean;
   onRegenerate?: () => void;
+}
+
+interface GridCoord {
+  r: number;
+  c: number;
 }
 
 export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   data,
   design,
+  allowDiagonal,
+  allowReverse,
   onRegenerate,
 }) => {
   const palette = THEME_PALETTES[design.theme];
 
   // Word Search state
-  const [wsStart, setWsStart] = useState<{ r: number; c: number } | null>(null);
+  const [selectedPath, setSelectedPath] = useState<GridCoord[]>([]);
   const [foundWords, setFoundWords] = useState<string[]>([]);
 
   // Crossword state
@@ -33,7 +42,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   const [mazeTrail, setMazeTrail] = useState<{ r: number; c: number }[]>([{ r: 0, c: 0 }]);
 
   useEffect(() => {
-    setWsStart(null);
+    setSelectedPath([]);
     setFoundWords([]);
     setCwValues({});
     setCwChecked(false);
@@ -44,7 +53,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   }, [data]);
 
   const handleReset = () => {
-    setWsStart(null);
+    setSelectedPath([]);
     setFoundWords([]);
     setCwValues({});
     setCwChecked(false);
@@ -83,29 +92,122 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [data, mazePos]);
 
-  const handleWsCellClick = (r: number, c: number) => {
-    if (data.type !== 'wordsearch') return;
-    if (!wsStart) {
-      setWsStart({ r, c });
+  const effectiveAllowDiagonal =
+    allowDiagonal ??
+    (data.type === 'wordsearch' && data.placements.some((p) => p.dRow !== 0 && p.dCol !== 0));
+
+  const tryMatchAndCommitPath = (nextPath: GridCoord[]) => {
+    if (data.type !== 'wordsearch' || nextPath.length === 0) {
+      setSelectedPath(nextPath);
       return;
     }
 
-    const match = data.placements.find(
-      (p) =>
-        (p.startRow === wsStart.r &&
-          p.startCol === wsStart.c &&
-          p.endRow === r &&
-          p.endCol === c) ||
-        (p.endRow === wsStart.r &&
-          p.endCol === wsStart.c &&
-          p.startRow === r &&
-          p.startCol === c)
-    );
+    if (nextPath.length >= 2) {
+      const startCell = nextPath[0];
+      const endCell = nextPath[nextPath.length - 1];
+      const match = data.placements.find(
+        (p) =>
+          !foundWords.includes(p.word) &&
+          ((p.startRow === startCell.r &&
+            p.startCol === startCell.c &&
+            p.endRow === endCell.r &&
+            p.endCol === endCell.c) ||
+            (p.endRow === startCell.r &&
+              p.endCol === startCell.c &&
+              p.startRow === endCell.r &&
+              p.startCol === endCell.c))
+      );
 
-    if (match && !foundWords.includes(match.word)) {
-      setFoundWords((prev) => [...prev, match.word]);
+      if (match) {
+        setFoundWords((prev) => [...prev, match.word]);
+        setSelectedPath([]);
+        return;
+      }
     }
-    setWsStart(null);
+
+    setSelectedPath(nextPath);
+  };
+
+  const handleWsCellClick = (r: number, c: number) => {
+    if (data.type !== 'wordsearch') return;
+    if (data.activeMask && !data.activeMask[r]?.[c]) return;
+
+    if (selectedPath.length === 0) {
+      setSelectedPath([{ r, c }]);
+      return;
+    }
+
+    const existingIdx = selectedPath.findIndex((cell) => cell.r === r && cell.c === c);
+    if (existingIdx !== -1) {
+      if (existingIdx === selectedPath.length - 1) {
+        tryMatchAndCommitPath(selectedPath.slice(0, -1));
+      } else {
+        tryMatchAndCommitPath(selectedPath.slice(0, existingIdx + 1));
+      }
+      return;
+    }
+
+    if (selectedPath.length === 1) {
+      const first = selectedPath[0];
+      const dr = r - first.r;
+      const dc = c - first.c;
+      const isHoriz = dr === 0 && dc !== 0;
+      const isVert = dc === 0 && dr !== 0;
+      const isDiag = Math.abs(dr) === Math.abs(dc) && dr !== 0;
+
+      if (!(isHoriz || isVert || (effectiveAllowDiagonal && isDiag))) {
+        setSelectedPath([{ r, c }]);
+        return;
+      }
+
+      const stepR = Math.sign(dr);
+      const stepC = Math.sign(dc);
+      const steps = Math.max(Math.abs(dr), Math.abs(dc));
+      const nextPath: GridCoord[] = [first];
+      for (let i = 1; i <= steps; i++) {
+        const nr = first.r + stepR * i;
+        const nc = first.c + stepC * i;
+        if (data.activeMask && !data.activeMask[nr]?.[nc]) {
+          setSelectedPath([{ r, c }]);
+          return;
+        }
+        nextPath.push({ r: nr, c: nc });
+      }
+      tryMatchAndCommitPath(nextPath);
+      return;
+    }
+
+    const first = selectedPath[0];
+    const second = selectedPath[1];
+    const stepR = Math.sign(second.r - first.r);
+    const stepC = Math.sign(second.c - first.c);
+    const last = selectedPath[selectedPath.length - 1];
+    const dr = r - last.r;
+    const dc = c - last.c;
+
+    const steps = stepR !== 0 ? dr / stepR : dc / stepC;
+    const alignedOnRay =
+      Number.isInteger(steps) &&
+      steps >= 1 &&
+      last.r + stepR * steps === r &&
+      last.c + stepC * steps === c;
+
+    if (!alignedOnRay) {
+      setSelectedPath([{ r, c }]);
+      return;
+    }
+
+    const nextPath: GridCoord[] = [...selectedPath];
+    for (let i = 1; i <= steps; i++) {
+      const nr = last.r + stepR * i;
+      const nc = last.c + stepC * i;
+      if (data.activeMask && !data.activeMask[nr]?.[nc]) {
+        setSelectedPath([{ r, c }]);
+        return;
+      }
+      nextPath.push({ r: nr, c: nc });
+    }
+    tryMatchAndCommitPath(nextPath);
   };
 
   const isWsFoundCell = (r: number, c: number): boolean => {
@@ -122,6 +224,11 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   const mazeSolved =
     data.type === 'maze' && mazePos.r === data.rows - 1 && mazePos.c === data.cols - 1;
 
+  const wsAllFound =
+    data.type === 'wordsearch' &&
+    data.placements.length > 0 &&
+    foundWords.length === data.placements.length;
+
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 max-w-4xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
@@ -129,7 +236,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           <h2 className="text-xl font-bold text-slate-900">{design.title}</h2>
           <p className="text-sm text-slate-600">
             {data.type === 'wordsearch' &&
-              'Haz clic en la primera letra y luego en la última letra de cada palabra.'}
+              'Haz clic letra por letra en secuencia para formar cada palabra del banco.'}
             {data.type === 'crossword' &&
               'Escribe tus respuestas directamente en las casillas del crucigrama.'}
             {data.type === 'sudoku' &&
@@ -191,83 +298,192 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
       )}
 
       {data.type === 'wordsearch' && data.unplacedWords.length === 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-8 flex justify-center overflow-x-auto">
-            <div
-              className={
-                (data.shape ?? 'square') === 'square'
-                  ? 'grid border-2 p-1 rounded-lg bg-white'
-                  : 'grid p-1 bg-transparent'
-              }
-              style={{
-                gridTemplateColumns: `repeat(${data.size}, ${
-                  data.size > 22 ? '20px' : data.size > 16 ? '26px' : '34px'
-                })`,
-                borderColor:
-                  (data.shape ?? 'square') === 'square' ? palette.primary : 'transparent',
-              }}
-            >
-              {data.grid.map((row, r) =>
-                row.map((letter, c) => {
-                  const isActive = data.activeMask?.[r]?.[c] ?? true;
-                  if (!isActive) {
-                    return <div key={`${r}-${c}`} aria-hidden="true" className="aspect-square" />;
-                  }
-                  const isStart = wsStart?.r === r && wsStart?.c === c;
-                  const found = isWsFoundCell(r, c);
-                  return (
-                    <button
-                      key={`${r}-${c}`}
-                      type="button"
-                      onClick={() => handleWsCellClick(r, c)}
-                      className={`aspect-square flex items-center justify-center font-bold border transition-colors tabular-nums ${
-                        data.size > 22 ? 'text-[10px]' : data.size > 16 ? 'text-xs' : 'text-sm'
-                      }`}
-                      style={{
-                        borderColor:
-                          (data.shape ?? 'square') === 'square'
-                            ? '#E2E8F0'
-                            : palette.border,
-                        backgroundColor: isStart
-                          ? palette.primary
-                          : found
-                            ? palette.solutionFill
-                            : '#FFFFFF',
-                        color: isStart
-                          ? '#FFFFFF'
-                          : found
-                            ? palette.solutionText
-                            : '#0F172A',
-                      }}
-                    >
-                      {letter}
-                    </button>
-                  );
-                })
+        <div className="space-y-4">
+          {wsAllFound && (
+            <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-800">
+              ¡Excelente! Encontraste todas las palabras ({foundWords.length} / {data.placements.length}).
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-slate-600">
+              <span className="font-medium text-slate-700">Direcciones habilitadas:</span>
+              <span>
+                Horizontal, Vertical
+                {effectiveAllowDiagonal ? ', Diagonal' : ''}
+                {allowReverse ? ', Invertidas' : ''}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {selectedPath.length > 0 ? (
+                <>
+                  <span className="font-editorial-mono font-bold tracking-wider px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-900">
+                    {selectedPath.map((cell) => data.grid[cell.r][cell.c]).join('')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => tryMatchAndCommitPath(selectedPath.slice(0, -1))}
+                    className="px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    Deshacer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPath([])}
+                    className="px-2 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:text-red-600 hover:bg-slate-100 transition-colors"
+                  >
+                    Deseleccionar
+                  </button>
+                </>
+              ) : (
+                <span className="text-slate-500">Ninguna letra seleccionada</span>
               )}
             </div>
           </div>
 
-          <div className="lg:col-span-4 space-y-3">
-            <p className="text-sm font-semibold text-slate-900 tabular-nums">
-              Encontradas: {foundWords.length} / {data.placements.length}
-            </p>
-            <ul className="space-y-1.5 text-sm">
-              {data.placements.map((p) => {
-                const isFound = foundWords.includes(p.word);
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-8 flex justify-center overflow-x-auto">
+              {(() => {
+                const cellPx = data.size > 22 ? 22 : data.size > 16 ? 28 : 34;
+                const gridPx = cellPx * data.size;
                 return (
-                  <li
-                    key={p.word}
-                    className={`flex items-center gap-2 ${
-                      isFound ? 'line-through text-emerald-700 font-semibold' : 'text-slate-700'
-                    }`}
+                  <div
+                    className={
+                      (data.shape ?? 'square') === 'square'
+                        ? 'inline-block border-2 p-1 rounded-lg bg-white'
+                        : 'inline-block p-1 bg-transparent'
+                    }
+                    style={{
+                      borderColor:
+                        (data.shape ?? 'square') === 'square'
+                          ? palette.primary
+                          : 'transparent',
+                    }}
                   >
-                    <span>{isFound ? '✓' : '○'}</span>
-                    <span>{p.word}</span>
-                  </li>
+                    <div
+                      className="relative"
+                      style={{
+                        width: `${gridPx}px`,
+                        height: `${gridPx}px`,
+                      }}
+                    >
+                      <div
+                        className="grid"
+                        style={{
+                          gridTemplateColumns: `repeat(${data.size}, ${cellPx}px)`,
+                        }}
+                      >
+                        {data.grid.map((row, r) =>
+                          row.map((letter, c) => {
+                            const isActive = data.activeMask?.[r]?.[c] ?? true;
+                            if (!isActive) {
+                              return (
+                                <div
+                                  key={`${r}-${c}`}
+                                  aria-hidden="true"
+                                  style={{ width: `${cellPx}px`, height: `${cellPx}px` }}
+                                />
+                              );
+                            }
+                            const selIndex = selectedPath.findIndex(
+                              (cell) => cell.r === r && cell.c === c
+                            );
+                            const isSelected = selIndex !== -1;
+                            const isSelectedEndpoint =
+                              selIndex === 0 ||
+                              (selectedPath.length > 1 &&
+                                selIndex === selectedPath.length - 1);
+                            const found = isWsFoundCell(r, c);
+
+                            return (
+                              <button
+                                key={`${r}-${c}`}
+                                type="button"
+                                onClick={() => handleWsCellClick(r, c)}
+                                aria-pressed={isSelected}
+                                className={`flex items-center justify-center font-bold border transition-colors tabular-nums select-none ${
+                                  data.size > 22
+                                    ? 'text-[10px]'
+                                    : data.size > 16
+                                      ? 'text-xs'
+                                      : 'text-sm'
+                                }`}
+                                style={{
+                                  width: `${cellPx}px`,
+                                  height: `${cellPx}px`,
+                                  borderColor:
+                                    (data.shape ?? 'square') === 'square'
+                                      ? '#E2E8F0'
+                                      : palette.border,
+                                  backgroundColor: isSelected
+                                    ? isSelectedEndpoint
+                                      ? palette.primary
+                                      : palette.accent
+                                    : found
+                                      ? palette.solutionFill
+                                      : '#FFFFFF',
+                                  color: isSelected
+                                    ? '#FFFFFF'
+                                    : found
+                                      ? palette.solutionText
+                                      : '#0F172A',
+                                }}
+                              >
+                                <span className="relative z-20">{letter}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {selectedPath.length >= 2 && (
+                        <svg
+                          className="absolute inset-0 z-10 pointer-events-none"
+                          width={gridPx}
+                          height={gridPx}
+                          viewBox={`0 0 ${data.size} ${data.size}`}
+                        >
+                          <line
+                            x1={selectedPath[0].c + 0.5}
+                            y1={selectedPath[0].r + 0.5}
+                            x2={selectedPath[selectedPath.length - 1].c + 0.5}
+                            y2={selectedPath[selectedPath.length - 1].r + 0.5}
+                            stroke="rgba(255, 255, 255, 0.35)"
+                            strokeWidth={0.55}
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      )}
+                    </div>
+                  </div>
                 );
-              })}
-            </ul>
+              })()}
+            </div>
+
+            <div className="lg:col-span-4 space-y-3">
+              <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                Encontradas: {foundWords.length} / {data.placements.length}
+              </p>
+              <ul className="space-y-1.5 text-sm">
+                {data.placements.map((p) => {
+                  const isFound = foundWords.includes(p.word);
+                  return (
+                    <li
+                      key={p.word}
+                      className={`flex items-center gap-2 ${
+                        isFound
+                          ? 'line-through text-emerald-700 font-semibold'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      <span>{isFound ? '✓' : '○'}</span>
+                      <span>{p.word}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           </div>
         </div>
       )}

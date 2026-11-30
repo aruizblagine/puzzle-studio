@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookmarkPlus, Eye, EyeOff, Printer } from 'lucide-react';
 import { DesignPanel } from './components/DesignPanel';
 import { ExportModal } from './components/ExportModal';
@@ -89,6 +89,11 @@ export function App() {
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [selectedTextElement, setSelectedTextElement] = useState<TextElementId | null>(null);
 
+  const latestActivityTypeRef = useRef(activityType);
+  latestActivityTypeRef.current = activityType;
+  const latestConfigRef = useRef(generatorConfig);
+  latestConfigRef.current = generatorConfig;
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(library));
@@ -98,6 +103,7 @@ export function App() {
   }, [library]);
 
   const handleSelectType = (nextType: ActivityType) => {
+    latestActivityTypeRef.current = nextType;
     setActivityType(nextType);
     setActiveId(null);
     setSelectedTextElement(null);
@@ -106,17 +112,20 @@ export function App() {
       ...nextDesign,
       font: resolveFontId(nextDesign.font, nextType),
     });
-    setPuzzleData(buildPuzzleFromConfig(nextType, generatorConfig));
+    setPuzzleData(buildPuzzleFromConfig(nextType, latestConfigRef.current));
   };
 
   const handleUpdateConfig = (patch: Partial<GeneratorConfig>) => {
-    const nextConfig = { ...generatorConfig, ...patch };
+    const nextConfig = { ...latestConfigRef.current, ...patch };
+    latestConfigRef.current = nextConfig;
     setGeneratorConfig(nextConfig);
-    setPuzzleData(buildPuzzleFromConfig(activityType, nextConfig));
+    setPuzzleData(buildPuzzleFromConfig(latestActivityTypeRef.current, nextConfig));
   };
 
   const handleRegenerate = () => {
-    setPuzzleData(buildPuzzleFromConfig(activityType, generatorConfig));
+    setPuzzleData(
+      buildPuzzleFromConfig(latestActivityTypeRef.current, latestConfigRef.current)
+    );
   };
 
   const handleUpdateDesign = (patch: Partial<DesignConfig>) => {
@@ -344,6 +353,8 @@ export function App() {
           <InteractivePlayer
             data={puzzleData}
             design={design}
+            allowDiagonal={generatorConfig.wordSearchDiagonal}
+            allowReverse={generatorConfig.wordSearchReverse}
             onRegenerate={handleRegenerate}
           />
         )}

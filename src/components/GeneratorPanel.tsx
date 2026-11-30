@@ -26,6 +26,13 @@ const SHAPE_OPTIONS: { id: WordSearchShape; label: string }[] = [
   { id: 'letter', label: 'Forma de letra' },
 ];
 
+function parseWordSearchInput(raw: string): string[] {
+  return raw
+    .split(/[\n,;]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2);
+}
+
 export const GeneratorPanel: React.FC<GeneratorPanelProps> = ({
   activityType,
   config,
@@ -40,17 +47,54 @@ export const GeneratorPanel: React.FC<GeneratorPanelProps> = ({
   const [newCrossWord, setNewCrossWord] = useState('');
   const [newCrossClue, setNewCrossClue] = useState('');
 
+  const lastCommittedWordsRef = React.useRef<string>(
+    JSON.stringify(config.wordSearchWords)
+  );
+  const debounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestWordsTextRef = React.useRef(wordsText);
+  latestWordsTextRef.current = wordsText;
+
+  // Sync textarea only when config.wordSearchWords changes externally (e.g. loading a saved project)
   React.useEffect(() => {
-    setWordsText(config.wordSearchWords.join('\n'));
+    const incomingSerialized = JSON.stringify(config.wordSearchWords);
+    if (incomingSerialized !== lastCommittedWordsRef.current) {
+      lastCommittedWordsRef.current = incomingSerialized;
+      setWordsText(config.wordSearchWords.join('\n'));
+    }
   }, [config.wordSearchWords]);
 
-  const handleWordsBlurOrApply = (raw: string) => {
+  React.useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitWords = React.useCallback(
+    (raw: string) => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      const parsed = parseWordSearchInput(raw);
+      const serialized = JSON.stringify(parsed);
+      if (serialized !== lastCommittedWordsRef.current) {
+        lastCommittedWordsRef.current = serialized;
+        onUpdateConfig({ wordSearchWords: parsed });
+      }
+    },
+    [onUpdateConfig]
+  );
+
+  const handleWordsChange = (raw: string) => {
     setWordsText(raw);
-    const parsed = raw
-      .split(/[\n,;]+/)
-      .map((w) => w.trim())
-      .filter((w) => w.length >= 2);
-    onUpdateConfig({ wordSearchWords: parsed });
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      commitWords(raw);
+    }, 320);
   };
 
   const handleAddCrosswordEntry = (e: React.FormEvent) => {
@@ -119,10 +163,26 @@ export const GeneratorPanel: React.FC<GeneratorPanelProps> = ({
               id="ws-words"
               rows={6}
               value={wordsText}
-              onChange={(e) => handleWordsBlurOrApply(e.target.value)}
+              onChange={(e) => handleWordsChange(e.target.value)}
+              onBlur={(e) => commitWords(e.target.value)}
               placeholder="MERCURIO&#10;VENUS&#10;TIERRA"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 font-editorial-mono"
             />
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span>{parseWordSearchInput(wordsText).length} palabra(s) válida(s)</span>
+              {wordsText.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWordsText('');
+                    commitWords('');
+                  }}
+                  className="text-slate-500 hover:text-red-600 transition-colors"
+                >
+                  Limpiar lista
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -430,7 +490,10 @@ export const GeneratorPanel: React.FC<GeneratorPanelProps> = ({
 
       <button
         type="button"
-        onClick={onRegenerate}
+        onClick={() => {
+          commitWords(latestWordsTextRef.current);
+          onRegenerate();
+        }}
         className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap"
       >
         <RefreshCw className="w-4 h-4" />
