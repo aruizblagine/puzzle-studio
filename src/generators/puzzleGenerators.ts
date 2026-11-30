@@ -30,6 +30,71 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
+type WordSearchAttemptMode = 'spread' | 'balanced' | 'intersect';
+
+function getDirectionAxis(dr: number, dc: number): 'H' | 'V' | 'D1' | 'D2' {
+  if (dr === 0) return 'H';
+  if (dc === 0) return 'V';
+  return dr * dc > 0 ? 'D1' : 'D2';
+}
+
+function measureDispersion(
+  placements: WordSearchPlacement[],
+  numSectors: number,
+  minR: number,
+  spanR: number,
+  minC: number,
+  spanC: number
+): number {
+  if (placements.length <= 1) return 0;
+
+  const centroids = placements.map((p) => ({
+    r: (p.startRow + p.endRow) / 2,
+    c: (p.startCol + p.endCol) / 2,
+  }));
+
+  let minNeighborSum = 0;
+  for (let i = 0; i < centroids.length; i++) {
+    let nearest = Infinity;
+    for (let j = 0; j < centroids.length; j++) {
+      if (i === j) continue;
+      const d = Math.hypot(centroids[i].r - centroids[j].r, centroids[i].c - centroids[j].c);
+      if (d < nearest) nearest = d;
+    }
+    minNeighborSum += nearest;
+  }
+  const avgNearestDist = minNeighborSum / centroids.length;
+
+  const occupiedSectors = new Set<number>();
+  const occupiedRows = new Set<number>();
+  const occupiedCols = new Set<number>();
+  const usedDirs = new Set<string>();
+
+  for (const p of placements) {
+    const len = Math.max(
+      Math.abs(p.endRow - p.startRow),
+      Math.abs(p.endCol - p.startCol)
+    ) + 1;
+    for (let i = 0; i < len; i++) {
+      const r = p.startRow + p.dRow * i;
+      const c = p.startCol + p.dCol * i;
+      const sr = Math.min(numSectors - 1, Math.floor(((r - minR) / Math.max(1, spanR)) * numSectors));
+      const sc = Math.min(numSectors - 1, Math.floor(((c - minC) / Math.max(1, spanC)) * numSectors));
+      occupiedSectors.add(sr * numSectors + sc);
+      occupiedRows.add(r);
+      occupiedCols.add(c);
+    }
+    usedDirs.add(`${p.dRow},${p.dCol}`);
+  }
+
+  return (
+    avgNearestDist * 4 +
+    occupiedSectors.size * 2.5 +
+    (occupiedRows.size + occupiedCols.size) * 0.4 +
+    usedDirs.size * 1.5
+  );
+}
+
 export function generateWordSearch(
   rawWords: string[],
   requestedSize: number,
@@ -50,6 +115,34 @@ export function generateWordSearch(
   const normalizedLetter = (shapeLetter || 'A').toUpperCase().replace(/[^A-Z]/g, '') || 'A';
   const activeMask = buildShapeMask(size, shape, normalizedLetter);
 
+  let minActiveR = size - 1;
+  let maxActiveR = 0;
+  let minActiveC = size - 1;
+  let maxActiveC = 0;
+  let activeCellCount = 0;
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (activeMask[r][c]) {
+        activeCellCount++;
+        if (r < minActiveR) minActiveR = r;
+        if (r > maxActiveR) maxActiveR = r;
+        if (c < minActiveC) minActiveC = c;
+        if (c > maxActiveC) maxActiveC = c;
+      }
+    }
+  }
+  const spanR = Math.max(1, maxActiveR - minActiveR + 1);
+  const spanC = Math.max(1, maxActiveC - minActiveC + 1);
+  const numSectors = size >= 24 ? 5 : size >= 15 ? 4 : 3;
+
+  const sectorGrid: number[][] = Array.from({ length: size }, (_, r) =>
+    Array.from({ length: size }, (_, c) => {
+      const sr = Math.min(numSectors - 1, Math.floor(((r - minActiveR) / spanR) * numSectors));
+      const sc = Math.min(numSectors - 1, Math.floor(((c - minActiveC) / spanC) * numSectors));
+      return sr * numSectors + sc;
+    })
+  );
+
   const baseDirs: [number, number][] = [
     [0, 1],
     [1, 0],
@@ -64,20 +157,37 @@ export function generateWordSearch(
     }
   }
 
-  const runAttempt = (attemptIdx: number) => {
+  const idealDist = Math.max(
+    2.5,
+    Math.sqrt(activeCellCount / Math.max(2, cleaned.length)) * 0.85
+  );
+
+  const runAttempt = (attemptIdx: number, mode: WordSearchAttemptMode) => {
     const grid: string[][] = Array.from({ length: size }, () =>
       Array.from({ length: size }, () => '')
     );
+    const minDistToWord: number[][] = Array.from({ length: size }, () =>
+      Array.from({ length: size }, () => Infinity)
+    );
+    const sectorCounts = new Array<number>(numSectors * numSectors).fill(0);
+    const rowCounts = new Array<number>(size).fill(0);
+    const colCounts = new Array<number>(size).fill(0);
+    const dirCounts = new Map<string, number>();
+    const axisCounts: Record<'H' | 'V' | 'D1' | 'D2', number> = {
+      H: 0,
+      V: 0,
+      D1: 0,
+      D2: 0,
+    };
+
     const placements: WordSearchPlacement[] = [];
     const unplacedWords: string[] = [];
 
-    // Keep longest words early with slight randomization on retries
-    const orderedWords =
-      attemptIdx === 0
-        ? cleaned
-        : [...cleaned].sort(
-            (a, b) => b.length - a.length + (Math.random() - 0.5) * 3
-          );
+    // Keep longest words early while randomizing ties and similar lengths on every generation
+    const orderedWords = [...cleaned].sort(
+      (a, b) =>
+        b.length - a.length + (Math.random() - 0.5) * (attemptIdx === 0 ? 1.5 : 3.2)
+    );
 
     for (const word of orderedWords) {
       let placed = false;
@@ -89,15 +199,31 @@ export function generateWordSearch(
         score: number;
       }[] = [];
 
-      for (const [dr, dc] of directions) {
+      const shuffledDirs = shuffleArray(directions);
+
+      for (const [dr, dc] of shuffledDirs) {
+        const dirKey = `${dr},${dc}`;
+        const axis = getDirectionAxis(dr, dc);
+        const dirPenalty =
+          axisCounts[axis] * 2.0 + (dirCounts.get(dirKey) ?? 0) * 1.2;
+
         for (let r = 0; r < size; r++) {
+          const endR = r + dr * (word.length - 1);
+          if (endR < 0 || endR >= size) continue;
+
           for (let c = 0; c < size; c++) {
-            const endR = r + dr * (word.length - 1);
             const endC = c + dc * (word.length - 1);
-            if (endR < 0 || endR >= size || endC < 0 || endC >= size) continue;
+            if (endC < 0 || endC >= size) continue;
+            if (!activeMask[r][c] || !activeMask[endR][endC]) continue;
 
             let valid = true;
             let overlaps = 0;
+            let minCellDist = Infinity;
+            let sumCellDist = 0;
+            let rowLoadSum = 0;
+            let colLoadSum = 0;
+            let sectorLoadSum = 0;
+
             for (let i = 0; i < word.length; i++) {
               const nr = r + dr * i;
               const nc = c + dc * i;
@@ -111,26 +237,109 @@ export function generateWordSearch(
                 break;
               }
               if (cell === word[i]) overlaps++;
+
+              if (placements.length > 0) {
+                const d = minDistToWord[nr][nc];
+                if (d < minCellDist) minCellDist = d;
+                sumCellDist += d;
+                rowLoadSum += rowCounts[nr];
+                colLoadSum += colCounts[nc];
+                sectorLoadSum += sectorCounts[sectorGrid[nr][nc]];
+              }
             }
-            if (valid) {
-              candidateStarts.push({ r, c, dr, dc, score: overlaps });
+
+            if (!valid) continue;
+
+            let score = Math.random() * 2.4;
+
+            if (placements.length > 0) {
+              const avgCellDist = sumCellDist / word.length;
+              const avgRowLoad = rowLoadSum / word.length;
+              const avgColLoad = colLoadSum / word.length;
+              const avgSectorLoad = sectorLoadSum / word.length;
+              const alignedLoad =
+                (dr === 0 ? rowCounts[r] * 1.8 : 0) +
+                (dc === 0 ? colCounts[c] * 1.8 : 0);
+
+              if (mode === 'spread') {
+                const distScore =
+                  Math.min(minCellDist, idealDist) * 3.2 +
+                  Math.min(avgCellDist, idealDist * 1.35) * 1.6 +
+                  (minCellDist >= 2 ? 4.0 : minCellDist >= 1.4 ? 1.5 : 0);
+                score +=
+                  distScore -
+                  avgSectorLoad * 4.8 -
+                  avgRowLoad * 2.2 -
+                  avgColLoad * 2.2 -
+                  alignedLoad -
+                  dirPenalty -
+                  overlaps * 9;
+              } else if (mode === 'balanced') {
+                const distScore =
+                  Math.min(minCellDist, idealDist) * 1.8 +
+                  Math.min(avgCellDist, idealDist * 1.2) * 0.9;
+                score +=
+                  distScore -
+                  avgSectorLoad * 2.5 -
+                  avgRowLoad -
+                  avgColLoad -
+                  dirPenalty * 0.6 -
+                  overlaps * 2;
+              } else {
+                score +=
+                  overlaps * 5 -
+                  avgSectorLoad * 1.4 -
+                  dirPenalty * 0.4;
+              }
             }
+
+            candidateStarts.push({ r, c, dr, dc, score });
           }
         }
       }
 
       if (candidateStarts.length > 0) {
-        // Mix intersection preference with exploration on later attempts
-        const shuffled = shuffleArray(candidateStarts);
-        let chosen = shuffled[0];
-        if (attemptIdx % 3 !== 2) {
-          shuffled.sort((a, b) => b.score - a.score);
-          const topPool = shuffled.filter((item) => item.score === shuffled[0].score);
-          chosen = topPool[Math.floor(Math.random() * topPool.length)];
-        }
+        candidateStarts.sort((a, b) => b.score - a.score);
+        const bestScore = candidateStarts[0].score;
+        const poolThreshold = bestScore - 1.5;
+        const topPool = candidateStarts.filter((item) => item.score >= poolThreshold);
+        const chosen = topPool[Math.floor(Math.random() * Math.min(topPool.length, 16))];
+
+        const touchedSectors = new Set<number>();
+        const touchedRows = new Set<number>();
+        const touchedCols = new Set<number>();
+        const placedCoords: [number, number][] = [];
+
         for (let i = 0; i < word.length; i++) {
-          grid[chosen.r + chosen.dr * i][chosen.c + chosen.dc * i] = word[i];
+          const nr = chosen.r + chosen.dr * i;
+          const nc = chosen.c + chosen.dc * i;
+          grid[nr][nc] = word[i];
+          placedCoords.push([nr, nc]);
+          touchedSectors.add(sectorGrid[nr][nc]);
+          touchedRows.add(nr);
+          touchedCols.add(nc);
         }
+
+        for (const sec of touchedSectors) sectorCounts[sec] += 1;
+        for (const rr of touchedRows) rowCounts[rr] += 1;
+        for (const cc of touchedCols) colCounts[cc] += 1;
+
+        const chosenDirKey = `${chosen.dr},${chosen.dc}`;
+        dirCounts.set(chosenDirKey, (dirCounts.get(chosenDirKey) ?? 0) + 1);
+        axisCounts[getDirectionAxis(chosen.dr, chosen.dc)] += 1;
+
+        for (let rr = 0; rr < size; rr++) {
+          for (let cc = 0; cc < size; cc++) {
+            if (!activeMask[rr][cc]) continue;
+            let localMin = minDistToWord[rr][cc];
+            for (const [pr, pc] of placedCoords) {
+              const d = Math.hypot(rr - pr, cc - pc);
+              if (d < localMin) localMin = d;
+            }
+            minDistToWord[rr][cc] = localMin;
+          }
+        }
+
         placements.push({
           word,
           startRow: chosen.r,
@@ -151,9 +360,57 @@ export function generateWordSearch(
     return { grid, placements, unplacedWords };
   };
 
-  let bestResult = runAttempt(0);
-  for (let attempt = 1; attempt < 24 && bestResult.unplacedWords.length > 0; attempt++) {
-    const candidate = runAttempt(attempt);
+  let bestResult = runAttempt(0, 'spread');
+  let bestDispersion =
+    bestResult.unplacedWords.length === 0
+      ? measureDispersion(
+          bestResult.placements,
+          numSectors,
+          minActiveR,
+          spanR,
+          minActiveC,
+          spanC
+        )
+      : -Infinity;
+
+  const spreadTrials = cleaned.length <= 25 ? 4 : 2;
+  for (let attempt = 1; attempt < spreadTrials; attempt++) {
+    const candidate = runAttempt(attempt, 'spread');
+    if (candidate.unplacedWords.length < bestResult.unplacedWords.length) {
+      bestResult = candidate;
+      bestDispersion =
+        candidate.unplacedWords.length === 0
+          ? measureDispersion(
+              candidate.placements,
+              numSectors,
+              minActiveR,
+              spanR,
+              minActiveC,
+              spanC
+            )
+          : -Infinity;
+    } else if (
+      candidate.unplacedWords.length === 0 &&
+      bestResult.unplacedWords.length === 0
+    ) {
+      const disp = measureDispersion(
+        candidate.placements,
+        numSectors,
+        minActiveR,
+        spanR,
+        minActiveC,
+        spanC
+      );
+      if (disp > bestDispersion) {
+        bestResult = candidate;
+        bestDispersion = disp;
+      }
+    }
+  }
+
+  for (let attempt = spreadTrials; attempt < 24 && bestResult.unplacedWords.length > 0; attempt++) {
+    const mode: WordSearchAttemptMode = attempt < 10 ? 'balanced' : 'intersect';
+    const candidate = runAttempt(attempt, mode);
     if (candidate.unplacedWords.length < bestResult.unplacedWords.length) {
       bestResult = candidate;
     }
