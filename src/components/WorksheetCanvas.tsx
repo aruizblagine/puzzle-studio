@@ -124,6 +124,42 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
   const sheetWidthClass = isPortrait ? 'max-w-[780px]' : 'max-w-[1040px]';
   const radiusClass = design.borderStyle === 'rounded' ? 'rounded-lg' : 'rounded-none';
 
+  const showTitle = design.showTitle ?? true;
+  const showSubtitle = design.showSubtitle ?? true;
+  const showInstructions = design.showInstructions ?? true;
+  const showWordBankTitle = design.showWordBankTitle ?? true;
+  const showFooter = design.showFooter ?? true;
+
+  const estimatedPrintHeaderH =
+    (showTitle ? 40 : 0) +
+    (showSubtitle && design.subtitle.trim() ? 22 : 0) +
+    (design.showStudentFields ? 32 : 0) +
+    (showInstructions && design.instructions.trim() ? 58 : 0);
+
+  const estimatedPrintCluesH = !design.showClues
+    ? 0
+    : data.type === 'wordsearch'
+      ? (showWordBankTitle ? 28 : 8) +
+        Math.ceil(data.placements.length / Math.max(1, design.clueColumns)) * 22 +
+        14
+      : data.type === 'crossword'
+        ? 30 +
+          Math.max(
+            data.clues.filter((c) => c.direction === 'across').length,
+            data.clues.filter((c) => c.direction === 'down').length
+          ) *
+            22
+        : 0;
+
+  const estimatedPrintFooterH =
+    (showFooter && Boolean(design.footerNote.trim())) || design.showSolution ? 46 : 0;
+
+  const estimatedNonBoardPrintH =
+    estimatedPrintHeaderH + estimatedPrintCluesH + estimatedPrintFooterH + 92;
+
+  const safePagePrintH = isPortrait ? 920 : 660;
+  const safePagePrintW = isPortrait ? 620 : 880;
+
   useLayoutEffect(() => {
     if (!interactiveLayout || !selectedTextElement) {
       setAnchorEl(null);
@@ -209,12 +245,6 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
 
   const hasIncompleteWordSearch =
     data.type === 'wordsearch' && data.unplacedWords.length > 0;
-
-  const showTitle = design.showTitle ?? true;
-  const showSubtitle = design.showSubtitle ?? true;
-  const showInstructions = design.showInstructions ?? true;
-  const showWordBankTitle = design.showWordBankTitle ?? true;
-  const showFooter = design.showFooter ?? true;
 
   const placements: ElementPlacementsConfig = {
     title: {
@@ -547,14 +577,11 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
       const gridPx = baseCell * data.size;
       const letterFontPx = Math.max(10, Math.round(baseCell * 0.48));
 
-      const maxPrintBoard = isPortrait
-        ? design.pageSize === 'letter'
-          ? 590
-          : 570
-        : 400;
+      const availableBoardH = Math.max(260, safePagePrintH - estimatedNonBoardPrintH - 32);
+      const maxPrintBoard = Math.min(safePagePrintW - 24, availableBoardH);
       const printCell = Math.min(
         baseCell,
-        Math.max(11, Math.floor(maxPrintBoard / data.size))
+        Math.max(12, Math.floor(maxPrintBoard / data.size))
       );
       const printGridPx = printCell * data.size;
       const printFontPx = Math.max(8, Math.round(printCell * 0.48));
@@ -652,8 +679,8 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
         24,
         Math.min(40, Math.floor((480 / maxDim) * design.cellScale))
       );
-      const maxPrintW = isPortrait ? (design.pageSize === 'letter' ? 600 : 580) : 760;
-      const maxPrintH = isPortrait ? 560 : 400;
+      const maxPrintW = safePagePrintW - 24;
+      const maxPrintH = Math.max(240, safePagePrintH - estimatedNonBoardPrintH - 24);
       const printCell = Math.min(
         cell,
         Math.max(
@@ -746,11 +773,8 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
         32,
         Math.min(54, Math.floor((420 / data.size) * design.cellScale))
       );
-      const maxPrintBoard = isPortrait
-        ? design.pageSize === 'letter'
-          ? 580
-          : 560
-        : 400;
+      const availableBoardH = Math.max(240, safePagePrintH - estimatedNonBoardPrintH - 24);
+      const maxPrintBoard = Math.min(safePagePrintW - 24, availableBoardH);
       const printCell = Math.min(
         cell,
         Math.max(20, Math.floor(maxPrintBoard / data.size))
@@ -814,8 +838,8 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
     const cell = Math.max(16, Math.min(34, Math.floor((460 / maxDim) * design.cellScale)));
     const w = data.cols * cell;
     const h = data.rows * cell;
-    const maxPrintW = isPortrait ? (design.pageSize === 'letter' ? 590 : 570) : 740;
-    const maxPrintH = isPortrait ? 560 : 400;
+    const maxPrintW = safePagePrintW - 24;
+    const maxPrintH = Math.max(240, safePagePrintH - estimatedNonBoardPrintH - 24);
     const printCell = Math.min(
       cell,
       Math.max(12, Math.floor(Math.min(maxPrintW / data.cols, maxPrintH / data.rows)))
@@ -1182,6 +1206,55 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
 
   const resolvedBg = resolveBackground(design.background);
 
+  const estimatedPrintBoardH = (() => {
+    if (data.type === 'wordsearch') {
+      const baseCell = Math.max(
+        15,
+        Math.min(40, Math.floor((580 / data.size) * design.cellScale))
+      );
+      const availH = Math.max(260, safePagePrintH - estimatedNonBoardPrintH - 32);
+      const maxBoard = Math.min(safePagePrintW - 24, availH);
+      const printCell = Math.min(baseCell, Math.max(12, Math.floor(maxBoard / data.size)));
+      return printCell * data.size + 32;
+    }
+    if (data.type === 'crossword') {
+      const maxDim = Math.max(data.rows, data.cols, 1);
+      const cell = Math.max(24, Math.min(40, Math.floor((480 / maxDim) * design.cellScale)));
+      const maxW = safePagePrintW - 24;
+      const maxH = Math.max(240, safePagePrintH - estimatedNonBoardPrintH - 24);
+      const printCell = Math.min(
+        cell,
+        Math.max(
+          14,
+          Math.floor(Math.min(maxW / Math.max(data.cols, 1), maxH / Math.max(data.rows, 1)))
+        )
+      );
+      return printCell * data.rows + 20;
+    }
+    if (data.type === 'sudoku') {
+      const cell = Math.max(32, Math.min(54, Math.floor((420 / data.size) * design.cellScale)));
+      const availH = Math.max(240, safePagePrintH - estimatedNonBoardPrintH - 24);
+      const maxBoard = Math.min(safePagePrintW - 24, availH);
+      const printCell = Math.min(cell, Math.max(20, Math.floor(maxBoard / data.size)));
+      return printCell * data.size + 24;
+    }
+    const maxDim = Math.max(data.rows, data.cols);
+    const cell = Math.max(16, Math.min(34, Math.floor((460 / maxDim) * design.cellScale)));
+    const maxW = safePagePrintW - 24;
+    const maxH = Math.max(240, safePagePrintH - estimatedNonBoardPrintH - 24);
+    const printCell = Math.min(
+      cell,
+      Math.max(12, Math.floor(Math.min(maxW / data.cols, maxH / data.rows)))
+    );
+    return printCell * data.rows + 24;
+  })();
+
+  const estimatedTotalPrintH = estimatedNonBoardPrintH + estimatedPrintBoardH;
+  const printSheetZoom =
+    estimatedTotalPrintH > safePagePrintH
+      ? Math.max(0.55, Math.round((safePagePrintH / estimatedTotalPrintH) * 1000) / 1000)
+      : 1;
+
   return (
     <div
       ref={wrapperRef}
@@ -1211,10 +1284,13 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
           }
         }}
         className={`print-sheet relative overflow-hidden w-full ${sheetWidthClass} bg-white border border-slate-200 shadow-sm p-8 sm:p-12 flex flex-col justify-between gap-6 ${radiusClass}`}
-        style={{
-          minHeight: isPortrait ? '960px' : '680px',
-          fontFamily: baseFontFamily,
-        }}
+        style={
+          {
+            minHeight: isPortrait ? '960px' : '680px',
+            fontFamily: baseFontFamily,
+            '--print-sheet-zoom': printSheetZoom,
+          } as React.CSSProperties
+        }
       >
         <div
           aria-hidden="true"
@@ -1233,7 +1309,7 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
           )}
         </div>
 
-        <div className="relative z-10 space-y-6">
+        <div className="print-content-stack relative z-10 space-y-6">
           {design.blockOrder.map((blockId, idx) => {
             const content = renderBlockContent(blockId);
             if (!content && !interactiveLayout) return null;
