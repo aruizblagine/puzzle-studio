@@ -3,7 +3,14 @@ import { DEFAULT_BACKGROUND } from '../data/presets';
 import type { BackgroundConfig, GradientDirection } from '../types/puzzle';
 
 export function resolveBackground(bg?: BackgroundConfig): BackgroundConfig {
-  return bg ? { ...DEFAULT_BACKGROUND, ...bg } : { ...DEFAULT_BACKGROUND };
+  return bg
+    ? {
+        ...DEFAULT_BACKGROUND,
+        ...bg,
+        patternBackgroundColor: bg.patternBackgroundColor || '#FFFFFF',
+        patternLineWidth: bg.patternLineWidth ?? 1.5,
+      }
+    : { ...DEFAULT_BACKGROUND };
 }
 
 export function gradientDirectionToCss(dir: GradientDirection): string {
@@ -59,24 +66,27 @@ export function getBackgroundLayerStyle(
 
   if (bg.mode === 'pattern') {
     const stroke = hexToRgba(bg.patternColor, bg.patternIntensity);
+    const baseBg = bg.patternBackgroundColor || '#FFFFFF';
+    const rawLw = Math.max(0.5, Math.min(8, bg.patternLineWidth ?? 1.5));
+    const lw = patternSpacing < 20 ? Math.max(0.6, Math.min(3.5, rawLw * 0.6)) : rawLw;
     const size = `${patternSpacing}px ${patternSpacing}px`;
     if (bg.patternVariant === 'vertical') {
       return {
-        backgroundColor: '#FFFFFF',
-        backgroundImage: `linear-gradient(to right, ${stroke} 1.5px, transparent 1.5px)`,
+        backgroundColor: baseBg,
+        backgroundImage: `linear-gradient(to right, ${stroke} ${lw}px, transparent ${lw}px)`,
         backgroundSize: size,
       };
     }
     if (bg.patternVariant === 'horizontal') {
       return {
-        backgroundColor: '#FFFFFF',
-        backgroundImage: `linear-gradient(to bottom, ${stroke} 1.5px, transparent 1.5px)`,
+        backgroundColor: baseBg,
+        backgroundImage: `linear-gradient(to bottom, ${stroke} ${lw}px, transparent ${lw}px)`,
         backgroundSize: size,
       };
     }
     return {
-      backgroundColor: '#FFFFFF',
-      backgroundImage: `linear-gradient(to right, ${stroke} 1.2px, transparent 1.2px), linear-gradient(to bottom, ${stroke} 1.2px, transparent 1.2px)`,
+      backgroundColor: baseBg,
+      backgroundImage: `linear-gradient(to right, ${stroke} ${lw}px, transparent ${lw}px), linear-gradient(to bottom, ${stroke} ${lw}px, transparent ${lw}px)`,
       backgroundSize: size,
     };
   }

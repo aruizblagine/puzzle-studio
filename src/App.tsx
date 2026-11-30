@@ -23,9 +23,11 @@ import type {
   GeneratorConfig,
   PuzzleData,
   SavedActivity,
+  TextElementId,
   WorkspaceView,
   WorksheetBlockId,
 } from './types/puzzle';
+import { resolveFontId } from './utils/typography';
 
 const STORAGE_KEY = 'puzzle_studio_library_v1';
 
@@ -85,6 +87,7 @@ export function App() {
   );
   const [exportOpen, setExportOpen] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [selectedTextElement, setSelectedTextElement] = useState<TextElementId | null>(null);
 
   useEffect(() => {
     try {
@@ -97,8 +100,12 @@ export function App() {
   const handleSelectType = (nextType: ActivityType) => {
     setActivityType(nextType);
     setActiveId(null);
+    setSelectedTextElement(null);
     const nextDesign = createDefaultDesign(nextType);
-    setDesign(nextDesign);
+    setDesign({
+      ...nextDesign,
+      font: resolveFontId(nextDesign.font, nextType),
+    });
     setPuzzleData(buildPuzzleFromConfig(nextType, generatorConfig));
   };
 
@@ -149,6 +156,7 @@ export function App() {
   const handleLoadItem = (item: SavedActivity) => {
     setActiveId(item.id);
     setActivityType(item.type);
+    setSelectedTextElement(null);
     setGeneratorConfig({
       ...DEFAULT_GENERATOR_CONFIG,
       ...item.generatorConfig,
@@ -199,7 +207,10 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setView(item.id)}
+                onClick={() => {
+                  setView(item.id);
+                  if (item.id !== 'editor') setSelectedTextElement(null);
+                }}
                 className={`py-1 text-sm font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                   active
                     ? 'text-blue-700 border-blue-700'
@@ -309,6 +320,8 @@ export function App() {
               <DesignPanel
                 activityType={activityType}
                 design={design}
+                selectedTextElement={selectedTextElement}
+                onSelectTextElement={setSelectedTextElement}
                 onUpdateDesign={handleUpdateDesign}
               />
             </div>
@@ -317,6 +330,8 @@ export function App() {
                 data={puzzleData}
                 design={design}
                 interactiveLayout
+                selectedTextElement={selectedTextElement}
+                onSelectTextElement={setSelectedTextElement}
                 onMoveBlock={handleMoveBlock}
                 onUpdateDesign={handleUpdateDesign}
                 onRegenerate={handleRegenerate}

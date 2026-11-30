@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   ImagePlus,
+  Pipette,
   Plus,
   Trash2,
   X,
@@ -49,7 +50,38 @@ const PATTERNS: { id: PatternVariant; label: string }[] = [
   { id: 'grid', label: 'Cuadrículas' },
 ];
 
-const PATTERN_SWATCHES = ['#94A3B8', '#3B82F6', '#10B981', '#F59E0B', '#EC4899', '#334155'];
+const PATTERN_SWATCHES = [
+  '#FFFFFF',
+  '#FAF8F5',
+  '#EFF6FF',
+  '#ECFDF5',
+  '#FFF7ED',
+  '#FEFCE8',
+  '#FDF2F8',
+  '#94A3B8',
+  '#334155',
+  '#1E3A8A',
+  '#3B82F6',
+  '#10B981',
+  '#F59E0B',
+  '#EC4899',
+];
+
+interface EyeDropperResult {
+  sRGBHex: string;
+}
+
+interface EyeDropperCtor {
+  new (): {
+    open: () => Promise<EyeDropperResult>;
+  };
+}
+
+function getEyeDropperCtor(): EyeDropperCtor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as Window & { EyeDropper?: EyeDropperCtor };
+  return win.EyeDropper ?? null;
+}
 
 function normalizeHex(raw: string): string | null {
   const cleaned = raw.trim().replace(/^#/, '');
@@ -113,8 +145,16 @@ export const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
     bg.mode !== 'none' ? bg.mode : 'solid'
   );
   const [hexInput, setHexInput] = useState(bg.solidColor);
+  const [patternColorTarget, setPatternColorTarget] = useState<'line' | 'bg'>('line');
+  const [patternHexInput, setPatternHexInput] = useState(bg.patternColor);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const eyeDropperAvailable = getEyeDropperCtor() !== null;
+  const activePatternColor =
+    patternColorTarget === 'line'
+      ? bg.patternColor
+      : bg.patternBackgroundColor || '#FFFFFF';
 
   useEffect(() => {
     if (bg.mode !== 'none') {
@@ -125,6 +165,14 @@ export const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
   useEffect(() => {
     setHexInput(bg.solidColor);
   }, [bg.solidColor]);
+
+  useEffect(() => {
+    setPatternHexInput(
+      patternColorTarget === 'line'
+        ? bg.patternColor
+        : bg.patternBackgroundColor || '#FFFFFF'
+    );
+  }, [patternColorTarget, bg.patternColor, bg.patternBackgroundColor]);
 
   const updateBg = (patch: Partial<BackgroundConfig>) => {
     onChange({ ...bg, ...patch });
@@ -139,6 +187,38 @@ export const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
     const valid = normalizeHex(val);
     if (valid) {
       updateBg({ mode: 'solid', solidColor: valid });
+    }
+  };
+
+  const applyActivePatternColor = (color: string) => {
+    if (patternColorTarget === 'line') {
+      updateBg({ mode: 'pattern', patternColor: color });
+    } else {
+      updateBg({ mode: 'pattern', patternBackgroundColor: color });
+    }
+  };
+
+  const handlePatternHexChange = (val: string) => {
+    setPatternHexInput(val);
+    const valid = normalizeHex(val);
+    if (valid) {
+      applyActivePatternColor(valid);
+    }
+  };
+
+  const handlePickWithEyeDropper = async () => {
+    const EyeDropperClass = getEyeDropperCtor();
+    if (!EyeDropperClass) return;
+    try {
+      const dropper = new EyeDropperClass();
+      const res = await dropper.open();
+      if (res?.sRGBHex) {
+        const normalized = normalizeHex(res.sRGBHex) ?? res.sRGBHex.toUpperCase();
+        setPatternHexInput(normalized);
+        applyActivePatternColor(normalized);
+      }
+    } catch {
+      // User dismissed eyedropper
     }
   };
 
@@ -454,33 +534,141 @@ export const BackgroundPicker: React.FC<BackgroundPickerProps> = ({
             })}
           </div>
 
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-slate-700">Color del patrón</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="color"
-                value={normalizeHex(bg.patternColor) ?? '#94A3B8'}
-                onChange={(e) =>
-                  updateBg({ mode: 'pattern', patternColor: e.target.value.toUpperCase() })
-                }
-                aria-label="Color del patrón"
-                className="w-8 h-8 rounded-md border border-slate-300 cursor-pointer shrink-0 bg-white"
-              />
-              {PATTERN_SWATCHES.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  aria-label={`Color de patrón ${swatch}`}
-                  onClick={() => updateBg({ mode: 'pattern', patternColor: swatch })}
-                  className={`w-6 h-6 rounded-md border transition-transform ${
-                    bg.patternColor.toUpperCase() === swatch
-                      ? 'border-slate-900 scale-110'
-                      : 'border-slate-200'
-                  }`}
-                  style={{ backgroundColor: swatch }}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPatternColorTarget('line')}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+                  patternColorTarget === 'line'
+                    ? 'border-blue-700 bg-blue-50/60 text-slate-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span
+                  className="w-4 h-4 rounded border border-black/15 shrink-0"
+                  style={{ backgroundColor: bg.patternColor }}
                 />
-              ))}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-semibold leading-tight">Líneas</span>
+                  <span className="block text-[10px] font-editorial-mono text-slate-500 truncate">
+                    {bg.patternColor.toUpperCase()}
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPatternColorTarget('bg')}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+                  patternColorTarget === 'bg'
+                    ? 'border-blue-700 bg-blue-50/60 text-slate-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span
+                  className="w-4 h-4 rounded border border-black/15 shrink-0"
+                  style={{ backgroundColor: bg.patternBackgroundColor || '#FFFFFF' }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-semibold leading-tight">Fondo</span>
+                  <span className="block text-[10px] font-editorial-mono text-slate-500 truncate">
+                    {(bg.patternBackgroundColor || '#FFFFFF').toUpperCase()}
+                  </span>
+                </span>
+              </button>
             </div>
+
+            <div className="grid grid-cols-7 gap-1.5">
+              {PATTERN_SWATCHES.map((swatch) => {
+                const isSelected = activePatternColor.toUpperCase() === swatch;
+                return (
+                  <button
+                    key={swatch}
+                    type="button"
+                    title={swatch}
+                    aria-label={`Color ${
+                      patternColorTarget === 'line' ? 'de líneas' : 'de fondo'
+                    } ${swatch}`}
+                    onClick={() => applyActivePatternColor(swatch)}
+                    className={`h-6 rounded-md border transition-transform ${
+                      isSelected
+                        ? 'border-blue-700 ring-2 ring-blue-600/30 scale-105'
+                        : 'border-slate-300 hover:border-slate-400'
+                    }`}
+                    style={{ backgroundColor: swatch }}
+                  />
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <label
+                title="Selector visual de color"
+                className="relative flex items-center justify-center w-8 h-8 rounded-lg border border-slate-300 overflow-hidden cursor-pointer shrink-0"
+              >
+                <input
+                  type="color"
+                  value={normalizeHex(activePatternColor) ?? '#94A3B8'}
+                  onChange={(e) => applyActivePatternColor(e.target.value.toUpperCase())}
+                  aria-label={
+                    patternColorTarget === 'line'
+                      ? 'Selector visual de color de líneas'
+                      : 'Selector visual de color de fondo'
+                  }
+                  className="absolute inset-0 w-12 h-12 -m-2 cursor-pointer border-0"
+                />
+              </label>
+
+              {eyeDropperAvailable && (
+                <button
+                  type="button"
+                  onClick={handlePickWithEyeDropper}
+                  title="Cuentagotas: elegir color de la pantalla"
+                  aria-label="Cuentagotas"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 shrink-0 transition-colors"
+                >
+                  <Pipette className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <input
+                type="text"
+                value={patternHexInput}
+                onChange={(e) => handlePatternHexChange(e.target.value)}
+                placeholder="#94A3B8"
+                aria-label={
+                  patternColorTarget === 'line'
+                    ? 'Código HEX de color de líneas'
+                    : 'Código HEX de color de fondo'
+                }
+                maxLength={7}
+                className="flex-1 min-w-0 h-8 rounded-lg border border-slate-300 px-2.5 text-xs font-editorial-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <label htmlFor="pattern-line-width" className="font-medium text-slate-700">
+                Grosor de línea
+              </label>
+              <span className="tabular-nums font-medium text-slate-600">
+                {(bg.patternLineWidth ?? 1.5).toFixed(1)} px
+              </span>
+            </div>
+            <input
+              id="pattern-line-width"
+              type="range"
+              min={0.5}
+              max={6}
+              step={0.5}
+              value={bg.patternLineWidth ?? 1.5}
+              onChange={(e) =>
+                updateBg({ mode: 'pattern', patternLineWidth: Number(e.target.value) })
+              }
+              className="w-full accent-blue-700"
+            />
           </div>
 
           <div className="space-y-1.5">

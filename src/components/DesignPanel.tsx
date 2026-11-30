@@ -1,5 +1,14 @@
 import React from 'react';
-import { AlignCenter, AlignLeft, AlignRight } from 'lucide-react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Italic,
+  Minus,
+  Plus,
+  Underline,
+} from 'lucide-react';
 import { DEFAULT_ELEMENT_PLACEMENTS, THEME_PALETTES } from '../data/presets';
 import type {
   ActivityType,
@@ -8,18 +17,35 @@ import type {
   FontFamilyId,
   HorizontalAlign,
   PuzzleThemeId,
+  TextElementId,
+  TextElementStyle,
 } from '../types/puzzle';
+import {
+  FONT_SIZE_PRESETS,
+  getFontsForActivity,
+  getSelectableTextElements,
+  resolveFontId,
+  resolveGridFontId,
+  resolveTextStyle,
+  TEXT_ELEMENT_LABELS,
+  WORDSEARCH_GRID_FONTS,
+} from '../utils/typography';
 import { BackgroundPicker } from './BackgroundPicker';
+import { FontPicker } from './FontPicker';
 
 interface DesignPanelProps {
   activityType: ActivityType;
   design: DesignConfig;
+  selectedTextElement: TextElementId | null;
+  onSelectTextElement: (id: TextElementId | null) => void;
   onUpdateDesign: (patch: Partial<DesignConfig>) => void;
 }
 
 export const DesignPanel: React.FC<DesignPanelProps> = ({
   activityType,
   design,
+  selectedTextElement,
+  onSelectTextElement,
   onUpdateDesign,
 }) => {
   const placements: ElementPlacementsConfig = {
@@ -172,28 +198,274 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
       <div className="space-y-4">
         <h3 className="text-sm font-semibold text-slate-900">Tipografía y página</h3>
 
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              { id: 'sans', label: 'Sans' },
-              { id: 'serif', label: 'Serif' },
-              { id: 'mono', label: 'Mono' },
-            ] as { id: FontFamilyId; label: string }[]
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => onUpdateDesign({ font: f.id })}
-              className={`py-2 text-xs font-medium rounded-lg border transition-colors ${
-                design.font === f.id
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const availableFonts = getFontsForActivity(activityType);
+          const selectableElements = getSelectableTextElements(activityType);
+          const activeElement =
+            selectedTextElement && selectableElements.includes(selectedTextElement)
+              ? selectedTextElement
+              : null;
+          const activeStyle = activeElement
+            ? resolveTextStyle(design, activeElement, activityType)
+            : null;
+          const currentFont = activeStyle
+            ? activeStyle.font
+            : resolveFontId(design.font, activityType);
+          const hasElementOverride =
+            activeElement !== null &&
+            Boolean(design.textStyles?.[activeElement]) &&
+            Object.keys(design.textStyles?.[activeElement] ?? {}).length > 0;
+
+          const updateActiveTextStyle = (patch: TextElementStyle) => {
+            if (!activeElement) return;
+            onUpdateDesign({
+              textStyles: {
+                ...design.textStyles,
+                [activeElement]: {
+                  ...design.textStyles?.[activeElement],
+                  ...patch,
+                },
+              },
+            });
+          };
+
+          const resetActiveTextStyle = () => {
+            if (!activeElement || !design.textStyles) return;
+            const nextStyles = { ...design.textStyles };
+            delete nextStyles[activeElement];
+            onUpdateDesign({ textStyles: nextStyles });
+          };
+
+          const sizeOptions = activeStyle
+            ? Array.from(new Set([...FONT_SIZE_PRESETS, activeStyle.fontSize])).sort(
+                (a, b) => a - b
+              )
+            : FONT_SIZE_PRESETS;
+
+          return (
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="typography-target"
+                    className="text-xs font-medium text-slate-700"
+                  >
+                    Aplicar formato a
+                  </label>
+                  {hasElementOverride && (
+                    <button
+                      type="button"
+                      onClick={resetActiveTextStyle}
+                      className="text-[11px] font-medium text-blue-700 hover:text-blue-800"
+                    >
+                      Restablecer
+                    </button>
+                  )}
+                </div>
+                <select
+                  id="typography-target"
+                  value={activeElement ?? ''}
+                  onChange={(e) =>
+                    onSelectTextElement(
+                      e.target.value ? (e.target.value as TextElementId) : null
+                    )
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                >
+                  <option value="">Todo el documento (fuente base)</option>
+                  {selectableElements.map((elId) => (
+                    <option key={elId} value={elId}>
+                      {TEXT_ELEMENT_LABELS[elId]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">
+                  {activeElement ? 'Tipografía del elemento' : 'Tipografía general de textos'}
+                </label>
+                <FontPicker
+                  value={currentFont}
+                  fonts={availableFonts}
+                  ariaLabel="Tipografía"
+                  onChange={(nextFont: FontFamilyId) => {
+                    if (activeElement) {
+                      updateActiveTextStyle({ font: nextFont });
+                    } else {
+                      onUpdateDesign({ font: nextFont });
+                    }
+                  }}
+                />
+              </div>
+
+              {activeStyle && activeElement ? (
+                <div className="space-y-2 pt-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-700">
+                      Tamaño y color
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <label
+                        title="Color del texto"
+                        className="relative flex items-center justify-center w-7 h-7 rounded-lg border border-slate-300 overflow-hidden cursor-pointer shrink-0"
+                      >
+                        <input
+                          type="color"
+                          value={
+                            activeStyle.color ||
+                            (activeElement === 'title' ||
+                            activeElement === 'wordBankTitle' ||
+                            activeElement === 'cluesTitle'
+                              ? THEME_PALETTES[design.theme].primary
+                              : activeElement === 'subtitle'
+                                ? THEME_PALETTES[design.theme].accent
+                                : activeElement === 'footer'
+                                  ? '#64748B'
+                                  : '#334155')
+                          }
+                          onChange={(e) =>
+                            updateActiveTextStyle({ color: e.target.value.toUpperCase() })
+                          }
+                          aria-label="Color del texto"
+                          className="absolute inset-0 w-10 h-10 -m-1.5 cursor-pointer border-0"
+                        />
+                      </label>
+                      <div className="flex items-center rounded-lg border border-slate-300 bg-white">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveTextStyle({
+                              fontSize: Math.max(10, activeStyle.fontSize - 1),
+                            })
+                          }
+                          title="Reducir tamaño"
+                          aria-label="Reducir tamaño"
+                          className="px-2 py-1 text-slate-600 hover:bg-slate-50 hover:text-slate-900 rounded-l-lg"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <select
+                          aria-label="Tamaño de fuente"
+                          value={activeStyle.fontSize}
+                          onChange={(e) =>
+                            updateActiveTextStyle({ fontSize: Number(e.target.value) })
+                          }
+                          className="bg-transparent px-1.5 py-1 text-xs font-semibold tabular-nums text-slate-900 focus:outline-none"
+                        >
+                          {sizeOptions.map((sz) => (
+                            <option key={sz} value={sz}>
+                              {sz} px
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveTextStyle({
+                              fontSize: Math.min(48, activeStyle.fontSize + 1),
+                            })
+                          }
+                          title="Aumentar tamaño"
+                          aria-label="Aumentar tamaño"
+                          className="px-2 py-1 text-slate-600 hover:bg-slate-50 hover:text-slate-900 rounded-r-lg"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      aria-pressed={activeStyle.bold}
+                      onClick={() =>
+                        updateActiveTextStyle({ bold: !activeStyle.bold })
+                      }
+                      className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                        activeStyle.bold
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Bold className="w-3.5 h-3.5" />
+                      Negrita
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeStyle.italic}
+                      onClick={() =>
+                        updateActiveTextStyle({ italic: !activeStyle.italic })
+                      }
+                      className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                        activeStyle.italic
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Italic className="w-3.5 h-3.5" />
+                      Cursiva
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeStyle.underline}
+                      onClick={() =>
+                        updateActiveTextStyle({ underline: !activeStyle.underline })
+                      }
+                      className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                        activeStyle.underline
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Underline className="w-3.5 h-3.5" />
+                      Subr.
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Haz clic o doble clic sobre cualquier texto del lienzo (o elígelo arriba) para editar su fuente, tamaño, color y estilo.
+                </p>
+              )}
+
+              {activityType === 'wordsearch' && (
+                <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+                  <span className="block text-xs font-medium text-slate-700">
+                    Cuadrícula de la sopa de letras
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {WORDSEARCH_GRID_FONTS.map((gf) => {
+                      const activeGridFont =
+                        design.gridFont ?? resolveGridFontId(design.font);
+                      const isActive = activeGridFont === gf.id;
+                      return (
+                        <button
+                          key={gf.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateDesign({
+                              gridFont: gf.id as 'sans' | 'serif' | 'mono',
+                            })
+                          }
+                          style={{ fontFamily: gf.cssFamily }}
+                          className={`py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                            isActive
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {gf.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -334,6 +606,18 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
               checked: design.showFooter ?? true,
               onChange: (v: boolean) => onUpdateDesign({ showFooter: v }),
             },
+            {
+              key: 'showStudentFields',
+              label: 'Campos de nombre y fecha',
+              checked: design.showStudentFields,
+              onChange: (v: boolean) => onUpdateDesign({ showStudentFields: v }),
+            },
+            {
+              key: 'showSolution',
+              label: 'Mostrar solucionario',
+              checked: design.showSolution,
+              onChange: (v: boolean) => onUpdateDesign({ showSolution: v }),
+            },
           ].map((item) => (
             <div key={item.key} className="flex items-center justify-between gap-3">
               <span className="text-sm text-slate-700 leading-snug">{item.label}</span>
@@ -438,30 +722,6 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
             );
           })}
         </div>
-      </div>
-
-      <hr className="border-slate-200" />
-
-      <div className="space-y-2.5">
-        <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={design.showStudentFields}
-            onChange={(e) => onUpdateDesign({ showStudentFields: e.target.checked })}
-            className="w-4 h-4 rounded border-slate-300 accent-blue-700"
-          />
-          Campos de Nombre y Fecha
-        </label>
-
-        <label className="flex items-center gap-2.5 text-sm font-medium text-slate-900 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={design.showSolution}
-            onChange={(e) => onUpdateDesign({ showSolution: e.target.checked })}
-            className="w-4 h-4 rounded border-slate-300 accent-blue-700"
-          />
-          Mostrar solucionario
-        </label>
       </div>
     </aside>
   );

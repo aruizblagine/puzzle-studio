@@ -21,6 +21,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   data,
 }) => {
   const [exportingPng, setExportingPng] = useState(false);
+  const [exportingSvg, setExportingSvg] = useState(false);
 
   if (!isOpen) return null;
 
@@ -40,7 +41,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
-  const handlePrint = () => {
+  const handleSvg = async () => {
+    setExportingSvg(true);
+    try {
+      await downloadSvg(data, design, safeFilename);
+    } finally {
+      setExportingSvg(false);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      try {
+        await document.fonts.ready;
+      } catch {
+        // Ignore font readiness check failure
+      }
+    }
     onClose();
     setTimeout(() => {
       window.print();
@@ -119,14 +136,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           <button
             type="button"
-            disabled={hasIncompleteWordSearch}
-            onClick={() => downloadSvg(data, design, safeFilename)}
+            disabled={exportingSvg || hasIncompleteWordSearch}
+            onClick={handleSvg}
             className="w-full flex items-center justify-between p-3.5 rounded-lg border border-slate-200 hover:border-blue-600 hover:bg-blue-50/40 disabled:opacity-45 disabled:pointer-events-none transition-colors text-left"
           >
             <div className="flex items-center gap-3">
               <FileCode className="w-5 h-5 text-slate-700 shrink-0" />
               <div>
-                <p className="text-sm font-semibold text-slate-900">Gráfico vectorial SVG</p>
+                <p className="text-sm font-semibold text-slate-900">
+                  {exportingSvg ? 'Generando SVG...' : 'Gráfico vectorial SVG'}
+                </p>
                 <p className="text-xs text-slate-500">Escalable sin pérdida para edición editorial</p>
               </div>
             </div>

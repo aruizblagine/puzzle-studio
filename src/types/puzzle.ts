@@ -4,7 +4,29 @@ export type WorkspaceView = 'generator' | 'editor' | 'play' | 'library';
 
 export type PuzzleThemeId = 'classic' | 'cobalt' | 'forest' | 'terracotta' | 'slate';
 
-export type FontFamilyId = 'sans' | 'serif' | 'mono';
+export type FontFamilyId =
+  | 'sans'
+  | 'serif'
+  | 'mono'
+  | 'playfair'
+  | 'cormorant'
+  | 'librebaskerville'
+  | 'montserrat'
+  | 'poppins'
+  | 'lato'
+  | 'dancingscript'
+  | 'pacifico'
+  | 'caveat'
+  | 'patrickhand'
+  | 'cinzel'
+  | 'abrilfatface'
+  | 'bebasneue'
+  | 'oswald'
+  | 'lora'
+  | 'merriweather'
+  | 'dmserif'
+  | 'robotoslab'
+  | 'firacode';
 
 export type PageSize = 'a4' | 'letter';
 
@@ -124,7 +146,9 @@ export interface BackgroundConfig {
   gradientDirection: GradientDirection;
   patternVariant: PatternVariant;
   patternColor: string;
+  patternBackgroundColor?: string;
   patternIntensity: number;
+  patternLineWidth?: number;
   imageDataUrl: string | null;
   imageFit: ImageFitMode;
   imageOpacity: number;
@@ -144,6 +168,27 @@ export interface ElementPlacementsConfig {
   wordBank: ElementPlacement;
 }
 
+export type TextElementId =
+  | 'title'
+  | 'subtitle'
+  | 'instructions'
+  | 'wordBankTitle'
+  | 'wordBank'
+  | 'cluesTitle'
+  | 'clues'
+  | 'footer';
+
+export interface TextElementStyle {
+  font?: FontFamilyId;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+}
+
+export type TextStylesConfig = Partial<Record<TextElementId, TextElementStyle>>;
+
 export interface DesignConfig {
   title: string;
   subtitle: string;
@@ -158,6 +203,7 @@ export interface DesignConfig {
   showSolution: boolean;
   theme: PuzzleThemeId;
   font: FontFamilyId;
+  gridFont?: 'sans' | 'serif' | 'mono';
   borderStyle: BorderStyle;
   cellScale: number; // 0.85 to 1.2
   pageSize: PageSize;
@@ -167,6 +213,7 @@ export interface DesignConfig {
   blockOrder: WorksheetBlockId[];
   background?: BackgroundConfig;
   elementPlacements?: ElementPlacementsConfig;
+  textStyles?: TextStylesConfig;
 }
 
 export interface SavedActivity {

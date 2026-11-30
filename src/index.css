@@ -51,5 +51,7 @@
     width: 100% !important;
     max-width: none !important;
     margin: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

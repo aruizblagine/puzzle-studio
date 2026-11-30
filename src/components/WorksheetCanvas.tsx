@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AlignCenter,
@@ -12,15 +12,26 @@ import type {
   DesignConfig,
   ElementPlacementsConfig,
   PuzzleData,
+  TextElementId,
+  TextElementStyle,
   WordSearchPlacement,
   WorksheetBlockId,
 } from '../types/puzzle';
 import { getBackgroundLayerStyle, resolveBackground } from '../utils/backgroundStyle';
+import {
+  getCssFontFamily,
+  resolveFontId,
+  resolveGridFontId,
+  resolveTextStyle,
+} from '../utils/typography';
+import { FloatingTextToolbar } from './FloatingTextToolbar';
 
 interface WorksheetCanvasProps {
   data: PuzzleData;
   design: DesignConfig;
   interactiveLayout?: boolean;
+  selectedTextElement?: TextElementId | null;
+  onSelectTextElement?: (id: TextElementId | null) => void;
   onMoveBlock?: (blockId: WorksheetBlockId, direction: -1 | 1) => void;
   onUpdateDesign?: (patch: Partial<DesignConfig>) => void;
   onRegenerate?: () => void;
@@ -96,22 +107,105 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
   data,
   design,
   interactiveLayout = false,
+  selectedTextElement = null,
+  onSelectTextElement,
   onMoveBlock,
   onUpdateDesign,
   onRegenerate,
 }) => {
   const palette = THEME_PALETTES[design.theme];
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const elementRefs = useRef<Partial<Record<TextElementId, HTMLElement | null>>>({});
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const [inlineEditing, setInlineEditing] = useState<'instructions' | 'footer' | null>(null);
 
-  const fontClass =
-    design.font === 'serif'
-      ? 'font-editorial-serif'
-      : design.font === 'mono'
-        ? 'font-editorial-mono'
-        : 'font-editorial-sans';
-
+  const baseFontFamily = getCssFontFamily(resolveFontId(design.font, data.type));
   const isPortrait = design.orientation === 'portrait';
   const sheetWidthClass = isPortrait ? 'max-w-[780px]' : 'max-w-[1040px]';
   const radiusClass = design.borderStyle === 'rounded' ? 'rounded-lg' : 'rounded-none';
+
+  useLayoutEffect(() => {
+    if (!interactiveLayout || !selectedTextElement) {
+      setAnchorEl(null);
+      return;
+    }
+    setAnchorEl(elementRefs.current[selectedTextElement] ?? null);
+  }, [
+    interactiveLayout,
+    selectedTextElement,
+    design.showTitle,
+    design.showSubtitle,
+    design.showInstructions,
+    design.showClues,
+    design.showWordBankTitle,
+    design.showFooter,
+    design.blockOrder,
+    data.type,
+  ]);
+
+  const registerElementRef =
+    (id: TextElementId) => (el: HTMLElement | null) => {
+      elementRefs.current[id] = el;
+    };
+
+  const handleSelectText = (
+    id: TextElementId,
+    e: React.MouseEvent<HTMLElement>,
+    enableInline?: 'instructions' | 'footer'
+  ) => {
+    if (!interactiveLayout) return;
+    e.stopPropagation();
+    elementRefs.current[id] = e.currentTarget;
+    setAnchorEl(e.currentTarget);
+    onSelectTextElement?.(id);
+    if (enableInline) {
+      setInlineEditing(enableInline);
+    }
+  };
+
+  const getDefaultElementColor = (id: TextElementId): string => {
+    switch (id) {
+      case 'title':
+      case 'wordBankTitle':
+      case 'cluesTitle':
+        return palette.primary;
+      case 'subtitle':
+        return palette.accent;
+      case 'footer':
+        return '#64748B';
+      case 'wordBank':
+        return '#1E293B';
+      case 'instructions':
+      case 'clues':
+        return '#334155';
+    }
+  };
+
+  const getTextCssStyle = (id: TextElementId, defaultColor?: string): React.CSSProperties => {
+    const resolved = resolveTextStyle(design, id, data.type);
+    const effectiveColor = resolved.color || defaultColor;
+    return {
+      fontFamily: getCssFontFamily(resolved.font),
+      fontSize: `${resolved.fontSize}px`,
+      fontWeight: resolved.bold ? 700 : 400,
+      fontStyle: resolved.italic ? 'italic' : 'normal',
+      textDecoration: resolved.underline ? 'underline' : 'none',
+      ...(effectiveColor ? { color: effectiveColor } : {}),
+    };
+  };
+
+  const handleUpdateTextStyle = (id: TextElementId, patch: TextElementStyle) => {
+    if (!onUpdateDesign) return;
+    onUpdateDesign({
+      textStyles: {
+        ...design.textStyles,
+        [id]: {
+          ...design.textStyles?.[id],
+          ...patch,
+        },
+      },
+    });
+  };
 
   const hasIncompleteWordSearch =
     data.type === 'wordsearch' && data.unplacedWords.length > 0;
@@ -191,11 +285,16 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
   const renderHeaderBlock = () => {
     const hasTitle = showTitle;
     const hasSubtitle = showSubtitle && (design.subtitle.trim() || interactiveLayout);
-    const hasInstructions = showInstructions && Boolean(design.instructions.trim());
+    const hasInstructions =
+      showInstructions && (Boolean(design.instructions.trim()) || interactiveLayout);
 
     if (!hasTitle && !hasSubtitle && !design.showStudentFields && !hasInstructions) {
       return null;
     }
+
+    const titleCss = getTextCssStyle('title', palette.primary);
+    const subtitleCss = getTextCssStyle('subtitle', palette.accent);
+    const instructionsCss = getTextCssStyle('instructions', '#334155');
 
     return (
       <div className="space-y-4">
@@ -208,54 +307,63 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                   transform: `translate(${placements.title.offsetX}px, ${placements.title.offsetY}px)`,
                 }}
               >
-                {interactiveLayout && onUpdateDesign && (
-                  <div
-                    className={`no-print opacity-0 group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-7 z-20 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-sm ${
-                      placements.title.align === 'center'
-                        ? 'left-1/2 -translate-x-1/2'
-                        : placements.title.align === 'right'
-                          ? 'right-0'
-                          : 'left-0'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onPointerDown={(e) => handleStartDrag('title', e)}
-                      title="Arrastrar título libremente"
-                      aria-label="Mover título"
-                      className="inline-flex items-center gap-1 px-1 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-grab active:cursor-grabbing"
+                {interactiveLayout &&
+                  onUpdateDesign &&
+                  selectedTextElement !== 'title' && (
+                    <div
+                      className={`no-print opacity-0 group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-7 z-20 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-sm ${
+                        placements.title.align === 'center'
+                          ? 'left-1/2 -translate-x-1/2'
+                          : placements.title.align === 'right'
+                            ? 'right-0'
+                            : 'left-0'
+                      }`}
                     >
-                      <Move className="w-3 h-3" />
-                      Mover
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCenterElement('title')}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 rounded"
-                    >
-                      <AlignCenter className="w-3 h-3" />
-                      Centrar
-                    </button>
-                  </div>
-                )}
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleStartDrag('title', e)}
+                        title="Arrastrar título libremente"
+                        aria-label="Mover título"
+                        className="inline-flex items-center gap-1 px-1 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-grab active:cursor-grabbing"
+                      >
+                        <Move className="w-3 h-3" />
+                        Mover
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCenterElement('title')}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 rounded"
+                      >
+                        <AlignCenter className="w-3 h-3" />
+                        Centrar
+                      </button>
+                    </div>
+                  )}
 
                 {interactiveLayout && onUpdateDesign ? (
                   <input
+                    ref={registerElementRef('title')}
                     type="text"
                     value={design.title}
                     onChange={(e) => onUpdateDesign({ title: e.target.value })}
+                    onClick={(e) => handleSelectText('title', e)}
+                    onDoubleClick={(e) => handleSelectText('title', e)}
                     aria-label="Título de la actividad"
-                    className="w-full bg-transparent text-2xl sm:text-3xl font-bold tracking-tight focus:outline-none focus:ring-2 focus:ring-blue-500/30 rounded px-1 -mx-1"
+                    className={`w-full bg-transparent tracking-tight focus:outline-none rounded px-1 -mx-1 leading-tight ${
+                      selectedTextElement === 'title'
+                        ? 'ring-2 ring-blue-500/45'
+                        : 'focus:ring-2 focus:ring-blue-500/30'
+                    }`}
                     style={{
-                      color: palette.primary,
+                      ...titleCss,
                       textAlign: placements.title.align,
                     }}
                   />
                 ) : (
                   <h2
-                    className="w-full text-2xl sm:text-3xl font-bold tracking-tight"
+                    className="w-full tracking-tight leading-tight"
                     style={{
-                      color: palette.primary,
+                      ...titleCss,
                       textAlign: placements.title.align,
                     }}
                   >
@@ -272,55 +380,64 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                   transform: `translate(${placements.subtitle.offsetX}px, ${placements.subtitle.offsetY}px)`,
                 }}
               >
-                {interactiveLayout && onUpdateDesign && (
-                  <div
-                    className={`no-print opacity-0 group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-7 z-20 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-sm ${
-                      placements.subtitle.align === 'center'
-                        ? 'left-1/2 -translate-x-1/2'
-                        : placements.subtitle.align === 'right'
-                          ? 'right-0'
-                          : 'left-0'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onPointerDown={(e) => handleStartDrag('subtitle', e)}
-                      title="Arrastrar subtítulo libremente"
-                      aria-label="Mover subtítulo"
-                      className="inline-flex items-center gap-1 px-1 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-grab active:cursor-grabbing"
+                {interactiveLayout &&
+                  onUpdateDesign &&
+                  selectedTextElement !== 'subtitle' && (
+                    <div
+                      className={`no-print opacity-0 group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-7 z-20 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-sm ${
+                        placements.subtitle.align === 'center'
+                          ? 'left-1/2 -translate-x-1/2'
+                          : placements.subtitle.align === 'right'
+                            ? 'right-0'
+                            : 'left-0'
+                      }`}
                     >
-                      <Move className="w-3 h-3" />
-                      Mover
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCenterElement('subtitle')}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 rounded"
-                    >
-                      <AlignCenter className="w-3 h-3" />
-                      Centrar
-                    </button>
-                  </div>
-                )}
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleStartDrag('subtitle', e)}
+                        title="Arrastrar subtítulo libremente"
+                        aria-label="Mover subtítulo"
+                        className="inline-flex items-center gap-1 px-1 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-grab active:cursor-grabbing"
+                      >
+                        <Move className="w-3 h-3" />
+                        Mover
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCenterElement('subtitle')}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 rounded"
+                      >
+                        <AlignCenter className="w-3 h-3" />
+                        Centrar
+                      </button>
+                    </div>
+                  )}
 
                 {interactiveLayout && onUpdateDesign ? (
                   <input
+                    ref={registerElementRef('subtitle')}
                     type="text"
                     value={design.subtitle}
                     onChange={(e) => onUpdateDesign({ subtitle: e.target.value })}
+                    onClick={(e) => handleSelectText('subtitle', e)}
+                    onDoubleClick={(e) => handleSelectText('subtitle', e)}
                     placeholder="Subtítulo opcional..."
                     aria-label="Subtítulo de la actividad"
-                    className="w-full bg-transparent text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30 rounded px-1 -mx-1"
+                    className={`w-full bg-transparent focus:outline-none rounded px-1 -mx-1 leading-snug ${
+                      selectedTextElement === 'subtitle'
+                        ? 'ring-2 ring-blue-500/45'
+                        : 'focus:ring-2 focus:ring-blue-500/30'
+                    }`}
                     style={{
-                      color: palette.accent,
+                      ...subtitleCss,
                       textAlign: placements.subtitle.align,
                     }}
                   />
                 ) : (
                   <p
-                    className="w-full text-sm font-medium"
+                    className="w-full leading-snug"
                     style={{
-                      color: palette.accent,
+                      ...subtitleCss,
                       textAlign: placements.subtitle.align,
                     }}
                   >
@@ -347,14 +464,39 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
 
         {hasInstructions && (
           <div
-            className={`px-4 py-3 text-xs sm:text-sm leading-relaxed border ${radiusClass}`}
+            ref={registerElementRef('instructions')}
+            onClick={(e) => handleSelectText('instructions', e)}
+            onDoubleClick={(e) => handleSelectText('instructions', e, 'instructions')}
+            className={`px-4 py-3 leading-relaxed border transition-shadow ${radiusClass} ${
+              interactiveLayout ? 'cursor-text' : ''
+            } ${
+              interactiveLayout && selectedTextElement === 'instructions'
+                ? 'ring-2 ring-blue-500/45'
+                : ''
+            }`}
             style={{
               backgroundColor: palette.surfaceTint,
               borderColor: palette.border,
-              color: '#334155',
+              ...instructionsCss,
             }}
           >
-            {design.instructions}
+            {interactiveLayout && inlineEditing === 'instructions' && onUpdateDesign ? (
+              <textarea
+                autoFocus
+                rows={2}
+                value={design.instructions}
+                onChange={(e) => onUpdateDesign({ instructions: e.target.value })}
+                onBlur={() => setInlineEditing(null)}
+                onClick={(e) => e.stopPropagation()}
+                aria-label="Instrucciones de la actividad"
+                className="w-full bg-transparent resize-none focus:outline-none leading-relaxed"
+                style={instructionsCss}
+              />
+            ) : (
+              design.instructions || (
+                <span className="opacity-50">Haz doble clic para escribir instrucciones...</span>
+              )
+            )}
           </div>
         )}
       </div>
@@ -425,6 +567,9 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                 className="grid"
                 style={{
                   gridTemplateColumns: `repeat(${data.size}, ${baseCell}px)`,
+                  fontFamily: getCssFontFamily(
+                    design.gridFont ?? resolveGridFontId(design.font)
+                  ),
                 }}
               >
                 {data.grid.map((row, r) =>
@@ -699,6 +844,9 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
             ? 'items-end'
             : 'items-start';
 
+      const wbTitleCss = getTextCssStyle('wordBankTitle', palette.primary);
+      const wbCss = getTextCssStyle('wordBank', '#1E293B');
+
       return (
         <div className={`w-full flex flex-col ${wrapperAlignClass} pt-2`}>
           <div
@@ -707,41 +855,65 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
               transform: `translate(${placements.wordBank.offsetX}px, ${placements.wordBank.offsetY}px)`,
             }}
           >
-            {interactiveLayout && onUpdateDesign && (
-              <div className="no-print opacity-0 group-hover/wb:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-7 left-0 z-20 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-sm">
-                <button
-                  type="button"
-                  onPointerDown={(e) => handleStartDrag('wordBank', e)}
-                  title="Arrastrar banco de palabras libremente"
-                  aria-label="Mover banco de palabras"
-                  className="inline-flex items-center gap-1 px-1 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-grab active:cursor-grabbing"
-                >
-                  <Move className="w-3 h-3" />
-                  Mover
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCenterElement('wordBank')}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 rounded"
-                >
-                  <AlignCenter className="w-3 h-3" />
-                  Centrar
-                </button>
-              </div>
-            )}
+            {interactiveLayout &&
+              onUpdateDesign &&
+              selectedTextElement !== 'wordBank' &&
+              selectedTextElement !== 'wordBankTitle' && (
+                <div className="no-print opacity-0 group-hover/wb:opacity-100 focus-within:opacity-100 transition-opacity absolute -top-7 left-0 z-20 flex items-center gap-1 bg-white border border-slate-200 rounded-md px-1.5 py-0.5 shadow-sm">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleStartDrag('wordBank', e)}
+                    title="Arrastrar banco de palabras libremente"
+                    aria-label="Mover banco de palabras"
+                    className="inline-flex items-center gap-1 px-1 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-grab active:cursor-grabbing"
+                  >
+                    <Move className="w-3 h-3" />
+                    Mover
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCenterElement('wordBank')}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 rounded"
+                  >
+                    <AlignCenter className="w-3 h-3" />
+                    Centrar
+                  </button>
+                </div>
+              )}
 
             {showWordBankTitle && (
               <h3
-                className="text-sm font-bold"
+                ref={registerElementRef('wordBankTitle')}
+                onClick={(e) => handleSelectText('wordBankTitle', e)}
+                onDoubleClick={(e) => handleSelectText('wordBankTitle', e)}
+                className={`rounded px-1 -mx-1 ${
+                  interactiveLayout ? 'cursor-pointer' : ''
+                } ${
+                  interactiveLayout && selectedTextElement === 'wordBankTitle'
+                    ? 'ring-2 ring-blue-500/45'
+                    : ''
+                }`}
                 style={{
-                  color: palette.primary,
+                  ...wbTitleCss,
                   textAlign: wbAlign,
                 }}
               >
                 Banco de palabras ({data.placements.length})
               </h3>
             )}
-            <div className={`grid ${gridColsClass} gap-x-8 gap-y-1.5 text-xs sm:text-sm text-slate-800 w-fit`}>
+            <div
+              ref={registerElementRef('wordBank')}
+              onClick={(e) => handleSelectText('wordBank', e)}
+              onDoubleClick={(e) => handleSelectText('wordBank', e)}
+              className={`grid ${gridColsClass} gap-x-8 gap-y-1.5 w-fit rounded px-1 -mx-1 ${
+                interactiveLayout ? 'cursor-pointer' : ''
+              } ${
+                interactiveLayout && selectedTextElement === 'wordBank'
+                  ? 'ring-2 ring-blue-500/45'
+                  : ''
+              }`}
+              style={wbCss}
+            >
               {data.placements.map((p, idx) => (
                 <div key={p.word} className="flex items-center gap-2">
                   <span
@@ -757,7 +929,7 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                         : { borderColor: palette.border }
                     }
                   />
-                  <span className="font-medium tracking-wide">{p.word}</span>
+                  <span className="tracking-wide">{p.word}</span>
                 </div>
               ))}
             </div>
@@ -769,13 +941,40 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
     if (data.type === 'crossword') {
       const across = data.clues.filter((c) => c.direction === 'across');
       const down = data.clues.filter((c) => c.direction === 'down');
+      const cluesTitleCss = getTextCssStyle('cluesTitle', palette.primary);
+      const cluesCss = getTextCssStyle('clues', '#334155');
+
       return (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
           <div className="space-y-2">
-            <h3 className="text-sm font-bold" style={{ color: palette.primary }}>
+            <h3
+              ref={registerElementRef('cluesTitle')}
+              onClick={(e) => handleSelectText('cluesTitle', e)}
+              onDoubleClick={(e) => handleSelectText('cluesTitle', e)}
+              className={`rounded px-1 -mx-1 ${
+                interactiveLayout ? 'cursor-pointer' : ''
+              } ${
+                interactiveLayout && selectedTextElement === 'cluesTitle'
+                  ? 'ring-2 ring-blue-500/45'
+                  : ''
+              }`}
+              style={cluesTitleCss}
+            >
               Horizontales
             </h3>
-            <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700">
+            <ul
+              ref={registerElementRef('clues')}
+              onClick={(e) => handleSelectText('clues', e)}
+              onDoubleClick={(e) => handleSelectText('clues', e)}
+              className={`space-y-1.5 rounded px-1 -mx-1 ${
+                interactiveLayout ? 'cursor-pointer' : ''
+              } ${
+                interactiveLayout && selectedTextElement === 'clues'
+                  ? 'ring-2 ring-blue-500/45'
+                  : ''
+              }`}
+              style={cluesCss}
+            >
               {across.map((c) => (
                 <li key={`across-${c.number}`} className="leading-snug">
                   <span className="font-bold tabular-nums mr-1.5" style={{ color: palette.accent }}>
@@ -787,10 +986,32 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
             </ul>
           </div>
           <div className="space-y-2">
-            <h3 className="text-sm font-bold" style={{ color: palette.primary }}>
+            <h3
+              onClick={(e) => handleSelectText('cluesTitle', e)}
+              onDoubleClick={(e) => handleSelectText('cluesTitle', e)}
+              className={`rounded px-1 -mx-1 ${
+                interactiveLayout ? 'cursor-pointer' : ''
+              } ${
+                interactiveLayout && selectedTextElement === 'cluesTitle'
+                  ? 'ring-2 ring-blue-500/45'
+                  : ''
+              }`}
+              style={cluesTitleCss}
+            >
               Verticales
             </h3>
-            <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700">
+            <ul
+              onClick={(e) => handleSelectText('clues', e)}
+              onDoubleClick={(e) => handleSelectText('clues', e)}
+              className={`space-y-1.5 rounded px-1 -mx-1 ${
+                interactiveLayout ? 'cursor-pointer' : ''
+              } ${
+                interactiveLayout && selectedTextElement === 'clues'
+                  ? 'ring-2 ring-blue-500/45'
+                  : ''
+              }`}
+              style={cluesCss}
+            >
               {down.map((c) => (
                 <li key={`down-${c.number}`} className="leading-snug">
                   <span className="font-bold tabular-nums mr-1.5" style={{ color: palette.accent }}>
@@ -809,13 +1030,50 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
   };
 
   const renderFooterBlock = () => {
-    const hasFooterText = showFooter && Boolean(design.footerNote.trim());
+    const hasFooterText =
+      showFooter && (Boolean(design.footerNote.trim()) || interactiveLayout);
     if (!hasFooterText && !design.showSolution) return null;
+    const footerCss = getTextCssStyle('footer', '#64748B');
+
     return (
-      <div className="pt-4 mt-4 border-t border-slate-200 flex items-center justify-between gap-4 text-xs text-slate-500">
-        <span>{hasFooterText ? design.footerNote : ''}</span>
+      <div className="pt-4 mt-4 border-t border-slate-200 flex items-center justify-between gap-4">
+        {hasFooterText ? (
+          <div
+            ref={registerElementRef('footer')}
+            onClick={(e) => handleSelectText('footer', e)}
+            onDoubleClick={(e) => handleSelectText('footer', e, 'footer')}
+            className={`flex-1 min-w-0 rounded px-1 -mx-1 ${
+              interactiveLayout ? 'cursor-text' : ''
+            } ${
+              interactiveLayout && selectedTextElement === 'footer'
+                ? 'ring-2 ring-blue-500/45'
+                : ''
+            }`}
+            style={footerCss}
+          >
+            {interactiveLayout && inlineEditing === 'footer' && onUpdateDesign ? (
+              <input
+                autoFocus
+                type="text"
+                value={design.footerNote}
+                onChange={(e) => onUpdateDesign({ footerNote: e.target.value })}
+                onBlur={() => setInlineEditing(null)}
+                onClick={(e) => e.stopPropagation()}
+                aria-label="Nota al pie"
+                className="w-full bg-transparent focus:outline-none"
+                style={footerCss}
+              />
+            ) : (
+              design.footerNote || (
+                <span className="opacity-50">Haz doble clic para escribir nota al pie...</span>
+              )
+            )}
+          </div>
+        ) : (
+          <span />
+        )}
         {design.showSolution && (
-          <span className="font-semibold shrink-0" style={{ color: palette.accent }}>
+          <span className="text-xs font-semibold shrink-0" style={{ color: palette.accent }}>
             Solucionario
           </span>
         )}
@@ -839,11 +1097,37 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
   const resolvedBg = resolveBackground(design.background);
 
   return (
-    <div className="print-sheet-wrapper w-full flex justify-center py-2 sm:py-4">
+    <div
+      ref={wrapperRef}
+      className="print-sheet-wrapper relative w-full flex justify-center py-2 sm:py-4"
+    >
+      {interactiveLayout && selectedTextElement && onUpdateDesign && anchorEl && (
+        <FloatingTextToolbar
+          activityType={data.type}
+          elementId={selectedTextElement}
+          style={resolveTextStyle(design, selectedTextElement, data.type)}
+          defaultColor={getDefaultElementColor(selectedTextElement)}
+          anchorEl={anchorEl}
+          wrapperEl={wrapperRef.current}
+          onChangeStyle={(patch) => handleUpdateTextStyle(selectedTextElement, patch)}
+          onClose={() => {
+            setInlineEditing(null);
+            onSelectTextElement?.(null);
+          }}
+        />
+      )}
+
       <div
-        className={`print-sheet relative overflow-hidden w-full ${sheetWidthClass} bg-white border border-slate-200 shadow-sm p-8 sm:p-12 flex flex-col justify-between gap-6 ${fontClass} ${radiusClass}`}
+        onClick={() => {
+          if (interactiveLayout) {
+            setInlineEditing(null);
+            onSelectTextElement?.(null);
+          }
+        }}
+        className={`print-sheet relative overflow-hidden w-full ${sheetWidthClass} bg-white border border-slate-200 shadow-sm p-8 sm:p-12 flex flex-col justify-between gap-6 ${radiusClass}`}
         style={{
           minHeight: isPortrait ? '960px' : '680px',
+          fontFamily: baseFontFamily,
         }}
       >
         <div
@@ -885,7 +1169,10 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                     <button
                       type="button"
                       disabled={idx === 0}
-                      onClick={() => onMoveBlock(blockId, -1)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMoveBlock(blockId, -1);
+                      }}
                       aria-label={`Subir ${BLOCK_LABELS[blockId]}`}
                       className="p-1 text-slate-600 hover:text-slate-900 disabled:opacity-30"
                     >
@@ -894,7 +1181,10 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                     <button
                       type="button"
                       disabled={idx === design.blockOrder.length - 1}
-                      onClick={() => onMoveBlock(blockId, 1)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMoveBlock(blockId, 1);
+                      }}
                       aria-label={`Bajar ${BLOCK_LABELS[blockId]}`}
                       className="p-1 text-slate-600 hover:text-slate-900 disabled:opacity-30"
                     >

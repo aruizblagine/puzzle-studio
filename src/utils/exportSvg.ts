@@ -1,6 +1,19 @@
 import { DEFAULT_ELEMENT_PLACEMENTS, THEME_PALETTES } from '../data/presets';
-import type { DesignConfig, ElementPlacementsConfig, PuzzleData } from '../types/puzzle';
+import type {
+  DesignConfig,
+  ElementPlacementsConfig,
+  FontFamilyId,
+  PuzzleData,
+  TextElementId,
+} from '../types/puzzle';
 import { resolveBackground } from './backgroundStyle';
+import {
+  getFontOption,
+  getSvgFontFamily,
+  resolveFontId,
+  resolveGridFontId,
+  resolveTextStyle,
+} from './typography';
 
 function escapeXml(text: string): string {
   return text
@@ -11,10 +24,21 @@ function escapeXml(text: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function getFontStack(font: DesignConfig['font']): string {
-  if (font === 'serif') return 'Lora, Georgia, serif';
-  if (font === 'mono') return "'JetBrains Mono', monospace";
-  return "'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif";
+function buildSvgTextAttrs(
+  design: DesignConfig,
+  elementId: TextElementId,
+  activityType: PuzzleData['type'],
+  scale: number = 1
+): { attrs: string; fontSize: number; color?: string } {
+  const s = resolveTextStyle(design, elementId, activityType);
+  const fontSize = Math.round(s.fontSize * scale * 10) / 10;
+  const attrs =
+    `font-family="${getSvgFontFamily(s.font)}" ` +
+    `font-size="${fontSize}" ` +
+    `font-weight="${s.bold ? '700' : '400'}" ` +
+    `font-style="${s.italic ? 'italic' : 'normal'}"` +
+    (s.underline ? ` text-decoration="underline"` : '');
+  return { attrs, fontSize, color: s.color };
 }
 
 const SVG_SOLUTION_COLORS = [
@@ -30,7 +54,7 @@ const SVG_SOLUTION_COLORS = [
 
 export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): string {
   const palette = THEME_PALETTES[design.theme];
-  const fontStack = getFontStack(design.font);
+  const fontStack = getSvgFontFamily(resolveFontId(design.font, data.type));
 
   const isPortrait = design.orientation === 'portrait';
   const width = isPortrait ? 794 : 1123;
@@ -67,6 +91,7 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
     if (block === 'header') {
       if (showTitle) {
         const tp = placements.title;
+        const { attrs, fontSize, color } = buildSvgTextAttrs(design, 'title', data.type, 0.92);
         const tx =
           (tp.align === 'center'
             ? margin + contentWidth / 2
@@ -76,13 +101,14 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
         const tAnchor =
           tp.align === 'center' ? 'middle' : tp.align === 'right' ? 'end' : 'start';
         elements.push(
-          `<text x="${tx}" y="${cursorY + 28 + tp.offsetY}" text-anchor="${tAnchor}" font-family="${fontStack}" font-size="26" font-weight="700" fill="${palette.primary}">${escapeXml(design.title || 'Actividad Educativa')}</text>`
+          `<text x="${tx}" y="${cursorY + fontSize + tp.offsetY}" text-anchor="${tAnchor}" ${attrs} fill="${escapeXml(color || palette.primary)}">${escapeXml(design.title || 'Actividad Educativa')}</text>`
         );
-        cursorY += 36;
+        cursorY += Math.max(28, fontSize + 10);
       }
 
       if (showSubtitle && design.subtitle.trim()) {
         const sp = placements.subtitle;
+        const { attrs, fontSize, color } = buildSvgTextAttrs(design, 'subtitle', data.type, 0.92);
         const sx =
           (sp.align === 'center'
             ? margin + contentWidth / 2
@@ -92,9 +118,9 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
         const sAnchor =
           sp.align === 'center' ? 'middle' : sp.align === 'right' ? 'end' : 'start';
         elements.push(
-          `<text x="${sx}" y="${cursorY + 14 + sp.offsetY}" text-anchor="${sAnchor}" font-family="${fontStack}" font-size="13" font-weight="500" fill="${palette.accent}">${escapeXml(design.subtitle)}</text>`
+          `<text x="${sx}" y="${cursorY + fontSize + sp.offsetY}" text-anchor="${sAnchor}" ${attrs} fill="${escapeXml(color || palette.accent)}">${escapeXml(design.subtitle)}</text>`
         );
-        cursorY += 22;
+        cursorY += Math.max(18, fontSize + 9);
       }
 
       if (design.showStudentFields) {
@@ -110,11 +136,13 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
 
       if (showInstructions && design.instructions.trim()) {
         cursorY += 6;
+        const { attrs, fontSize, color } = buildSvgTextAttrs(design, 'instructions', data.type, 0.85);
+        const boxH = Math.max(38, fontSize + 24);
         elements.push(
-          `<rect x="${margin}" y="${cursorY}" width="${contentWidth}" height="40" rx="${radius}" fill="${palette.surfaceTint}" stroke="${palette.border}" stroke-width="1" />` +
-            `<text x="${margin + 14}" y="${cursorY + 24}" font-family="${fontStack}" font-size="11.5" fill="#334155">${escapeXml(design.instructions.slice(0, 115))}</text>`
+          `<rect x="${margin}" y="${cursorY}" width="${contentWidth}" height="${boxH}" rx="${radius}" fill="${palette.surfaceTint}" stroke="${palette.border}" stroke-width="1" />` +
+            `<text x="${margin + 14}" y="${cursorY + boxH / 2 + fontSize * 0.35}" ${attrs} fill="${escapeXml(color || '#334155')}">${escapeXml(design.instructions.slice(0, 115))}</text>`
         );
-        cursorY += 54;
+        cursorY += boxH + 14;
       } else if (showTitle || (showSubtitle && design.subtitle.trim()) || design.showStudentFields) {
         cursorY += 14;
       }
@@ -177,6 +205,9 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
           });
         }
 
+        const wsGridFont = getSvgFontFamily(
+          design.gridFont ?? resolveGridFontId(design.font)
+        );
         for (let r = 0; r < data.size; r++) {
           for (let c = 0; c < data.size; c++) {
             const isActive = data.activeMask?.[r]?.[c] ?? true;
@@ -185,7 +216,7 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
             const y = cursorY + r * cell;
             const fontSize = Math.max(9, Math.round(cell * 0.46));
             elements.push(
-              `<text x="${x + cell / 2}" y="${y + cell / 2 + fontSize * 0.34}" text-anchor="middle" font-family="${fontStack}" font-size="${fontSize}" font-weight="600" fill="#0F172A">${escapeXml(data.grid[r][c])}</text>`
+              `<text x="${x + cell / 2}" y="${y + cell / 2 + fontSize * 0.34}" text-anchor="middle" font-family="${wsGridFont}" font-size="${fontSize}" font-weight="600" fill="#0F172A">${escapeXml(data.grid[r][c])}</text>`
             );
           }
         }
@@ -312,6 +343,8 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
     if (block === 'clues' && design.showClues) {
       if (data.type === 'wordsearch') {
         const wbP = placements.wordBank;
+        const wbTitleMeta = buildSvgTextAttrs(design, 'wordBankTitle', data.type, 0.92);
+        const wbItemMeta = buildSvgTextAttrs(design, 'wordBank', data.type, 0.85);
         const cols = design.clueColumns;
         const maxChars = data.placements.reduce(
           (max, p) => Math.max(max, p.word.length),
@@ -319,7 +352,7 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
         );
         const itemColW = Math.min(
           Math.floor(contentWidth / cols),
-          Math.max(120, maxChars * 8 + 32)
+          Math.max(120, Math.round(maxChars * wbItemMeta.fontSize * 0.72 + 32))
         );
         const actualCols = Math.min(cols, Math.max(1, data.placements.length));
         const blockW = Math.min(contentWidth, itemColW * actualCols);
@@ -342,58 +375,64 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
           const titleAnchor =
             wbP.align === 'center' ? 'middle' : wbP.align === 'right' ? 'end' : 'start';
           elements.push(
-            `<text x="${titleX}" y="${wbY + 14}" text-anchor="${titleAnchor}" font-family="${fontStack}" font-size="13" font-weight="700" fill="${palette.primary}">Banco de palabras (${data.placements.length})</text>`
+            `<text x="${titleX}" y="${wbY + wbTitleMeta.fontSize}" text-anchor="${titleAnchor}" ${wbTitleMeta.attrs} fill="${escapeXml(wbTitleMeta.color || palette.primary)}">Banco de palabras (${data.placements.length})</text>`
           );
-          wbY += 26;
-          cursorY += 26;
+          const titleStep = Math.max(24, wbTitleMeta.fontSize + 12);
+          wbY += titleStep;
+          cursorY += titleStep;
         } else {
           wbY += 8;
           cursorY += 8;
         }
 
+        const rowStep = Math.max(20, wbItemMeta.fontSize + 8);
         data.placements.forEach((p, idx) => {
           const colIdx = idx % cols;
           const rowIdx = Math.floor(idx / cols);
           const x = blockX + colIdx * itemColW;
-          const y = wbY + rowIdx * 20;
+          const y = wbY + rowIdx * rowStep;
           elements.push(
             `<rect x="${x}" y="${y - 9}" width="9" height="9" rx="2" fill="none" stroke="${palette.border}" stroke-width="1.2" />` +
-              `<text x="${x + 16}" y="${y}" font-family="${fontStack}" font-size="11.5" fill="#1E293B">${escapeXml(p.word)}</text>`
+              `<text x="${x + 16}" y="${y}" ${wbItemMeta.attrs} fill="${escapeXml(wbItemMeta.color || '#1E293B')}">${escapeXml(p.word)}</text>`
           );
         });
-        cursorY += Math.ceil(data.placements.length / cols) * 20 + 18;
+        cursorY += Math.ceil(data.placements.length / cols) * rowStep + 18;
       } else if (data.type === 'crossword') {
         const across = data.clues.filter((c) => c.direction === 'across');
         const down = data.clues.filter((c) => c.direction === 'down');
         const halfW = (contentWidth - 24) / 2;
+        const cluesTitleMeta = buildSvgTextAttrs(design, 'cluesTitle', data.type, 0.9);
+        const cluesItemMeta = buildSvgTextAttrs(design, 'clues', data.type, 0.8);
 
         elements.push(
-          `<text x="${margin}" y="${cursorY + 14}" font-family="${fontStack}" font-size="12.5" font-weight="700" fill="${palette.primary}">Horizontales</text>` +
-            `<text x="${margin + halfW + 24}" y="${cursorY + 14}" font-family="${fontStack}" font-size="12.5" font-weight="700" fill="${palette.primary}">Verticales</text>`
+          `<text x="${margin}" y="${cursorY + cluesTitleMeta.fontSize}" ${cluesTitleMeta.attrs} fill="${escapeXml(cluesTitleMeta.color || palette.primary)}">Horizontales</text>` +
+            `<text x="${margin + halfW + 24}" y="${cursorY + cluesTitleMeta.fontSize}" ${cluesTitleMeta.attrs} fill="${escapeXml(cluesTitleMeta.color || palette.primary)}">Verticales</text>`
         );
-        cursorY += 26;
+        cursorY += Math.max(24, cluesTitleMeta.fontSize + 12);
 
+        const rowStep = Math.max(18, cluesItemMeta.fontSize + 7);
         across.forEach((clue, idx) => {
           elements.push(
-            `<text x="${margin}" y="${cursorY + idx * 18}" font-family="${fontStack}" font-size="10.5" fill="#334155">${clue.number}. ${escapeXml(clue.clue.slice(0, 56))}</text>`
+            `<text x="${margin}" y="${cursorY + idx * rowStep}" ${cluesItemMeta.attrs} fill="${escapeXml(cluesItemMeta.color || '#334155')}">${clue.number}. ${escapeXml(clue.clue.slice(0, 56))}</text>`
           );
         });
         down.forEach((clue, idx) => {
           elements.push(
-            `<text x="${margin + halfW + 24}" y="${cursorY + idx * 18}" font-family="${fontStack}" font-size="10.5" fill="#334155">${clue.number}. ${escapeXml(clue.clue.slice(0, 56))}</text>`
+            `<text x="${margin + halfW + 24}" y="${cursorY + idx * rowStep}" ${cluesItemMeta.attrs} fill="${escapeXml(cluesItemMeta.color || '#334155')}">${clue.number}. ${escapeXml(clue.clue.slice(0, 56))}</text>`
           );
         });
-        cursorY += Math.max(across.length, down.length) * 18 + 18;
+        cursorY += Math.max(across.length, down.length) * rowStep + 18;
       }
     }
 
     if (block === 'footer') {
       const hasFooterText = showFooter && Boolean(design.footerNote.trim());
       if (hasFooterText || design.showSolution) {
+        const footerMeta = buildSvgTextAttrs(design, 'footer', data.type, 0.9);
         elements.push(
           `<line x1="${margin}" y1="${height - 54}" x2="${margin + contentWidth}" y2="${height - 54}" stroke="#E2E8F0" stroke-width="1" />` +
             (hasFooterText
-              ? `<text x="${margin}" y="${height - 34}" font-family="${fontStack}" font-size="10.5" fill="#64748B">${escapeXml(design.footerNote)}</text>`
+              ? `<text x="${margin}" y="${height - 34}" ${footerMeta.attrs} fill="${escapeXml(footerMeta.color || '#64748B')}">${escapeXml(design.footerNote)}</text>`
               : '') +
             (design.showSolution
               ? `<text x="${margin + contentWidth}" y="${height - 34}" text-anchor="end" font-family="${fontStack}" font-size="10.5" font-weight="600" fill="${palette.accent}">Solucionario</text>`
@@ -433,19 +472,24 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
     bgElements.push(`<rect width="${width}" height="${height}" fill="url(#ps-bg-grad)" />`);
   } else if (bg.mode === 'pattern') {
     const spacing = 28;
+    const patBg = escapeXml(bg.patternBackgroundColor || '#FFFFFF');
     const patStroke = escapeXml(bg.patternColor || '#94A3B8');
     const patOpacity = bg.patternIntensity;
+    const patWidth = Math.max(0.5, Math.min(8, bg.patternLineWidth ?? 1.5));
     let patContent = '';
     if (bg.patternVariant === 'vertical') {
-      patContent = `<line x1="0" y1="0" x2="0" y2="${spacing}" stroke="${patStroke}" stroke-width="1.5" stroke-opacity="${patOpacity}" />`;
+      patContent = `<line x1="${patWidth / 2}" y1="0" x2="${patWidth / 2}" y2="${spacing}" stroke="${patStroke}" stroke-width="${patWidth}" stroke-opacity="${patOpacity}" />`;
     } else if (bg.patternVariant === 'horizontal') {
-      patContent = `<line x1="0" y1="0" x2="${spacing}" y2="0" stroke="${patStroke}" stroke-width="1.5" stroke-opacity="${patOpacity}" />`;
+      patContent = `<line x1="0" y1="${patWidth / 2}" x2="${spacing}" y2="${patWidth / 2}" stroke="${patStroke}" stroke-width="${patWidth}" stroke-opacity="${patOpacity}" />`;
     } else {
-      patContent = `<path d="M ${spacing} 0 L 0 0 0 ${spacing}" fill="none" stroke="${patStroke}" stroke-width="1.2" stroke-opacity="${patOpacity}" />`;
+      patContent =
+        `<line x1="${patWidth / 2}" y1="0" x2="${patWidth / 2}" y2="${spacing}" stroke="${patStroke}" stroke-width="${patWidth}" stroke-opacity="${patOpacity}" />` +
+        `<line x1="0" y1="${patWidth / 2}" x2="${spacing}" y2="${patWidth / 2}" stroke="${patStroke}" stroke-width="${patWidth}" stroke-opacity="${patOpacity}" />`;
     }
     defs.push(
       `<pattern id="ps-bg-pat" width="${spacing}" height="${spacing}" patternUnits="userSpaceOnUse">${patContent}</pattern>`
     );
+    bgElements.push(`<rect width="${width}" height="${height}" fill="${patBg}" />`);
     bgElements.push(`<rect width="${width}" height="${height}" fill="url(#ps-bg-pat)" />`);
   } else if (bg.mode === 'image' && bg.imageDataUrl) {
     const ratio = bg.imageFit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice';
@@ -461,8 +505,125 @@ export function buildWorksheetSvg(data: PuzzleData, design: DesignConfig): strin
 </svg>`;
 }
 
-export function downloadSvg(data: PuzzleData, design: DesignConfig, filenameBase: string): void {
-  const svg = buildWorksheetSvg(data, design);
+const embeddedFontCssCache = new Map<string, string>();
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function fetchEmbeddedFontCss(googleSpec: string): Promise<string> {
+  const cached = embeddedFontCssCache.get(googleSpec);
+  if (cached !== undefined) return cached;
+
+  try {
+    const cssRes = await fetch(
+      `https://fonts.googleapis.com/css2?family=${googleSpec}&display=swap`
+    );
+    if (!cssRes.ok) {
+      embeddedFontCssCache.set(googleSpec, '');
+      return '';
+    }
+    const rawCss = await cssRes.text();
+
+    // Keep latin and latin-ext subsets (or untagged blocks) to keep SVG compact while supporting Spanish accents
+    const blocks = rawCss.match(/(?:\/\*[^*]*\*\/\s*)?@font-face\s*\{[^}]+\}/g) ?? [];
+    const selectedBlocks = blocks.filter((block) => {
+      const comment = block.match(/\/\*\s*([^*]+?)\s*\*\//)?.[1]?.trim().toLowerCase();
+      return !comment || comment === 'latin' || comment === 'latin-ext';
+    });
+
+    const targetCss = selectedBlocks.length > 0 ? selectedBlocks.join('\n') : rawCss;
+    const urlMatches = Array.from(
+      new Set(
+        Array.from(targetCss.matchAll(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g)).map(
+          (m) => m[1]
+        )
+      )
+    );
+
+    let inlinedCss = targetCss;
+    await Promise.all(
+      urlMatches.map(async (fontUrl) => {
+        try {
+          const res = await fetch(fontUrl);
+          if (!res.ok) return;
+          const buf = await res.arrayBuffer();
+          const mime = fontUrl.endsWith('.woff2')
+            ? 'font/woff2'
+            : fontUrl.endsWith('.ttf')
+              ? 'font/ttf'
+              : 'font/woff';
+          const dataUri = `data:${mime};base64,${arrayBufferToBase64(buf)}`;
+          inlinedCss = inlinedCss.split(fontUrl).join(dataUri);
+        } catch {
+          // Ignore individual font file fetch errors
+        }
+      })
+    );
+
+    embeddedFontCssCache.set(googleSpec, inlinedCss);
+    return inlinedCss;
+  } catch {
+    embeddedFontCssCache.set(googleSpec, '');
+    return '';
+  }
+}
+
+async function embedUsedFontsInSvg(
+  svg: string,
+  data: PuzzleData,
+  design: DesignConfig
+): Promise<string> {
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Ignore
+    }
+  }
+
+  const usedFontIds = new Set<FontFamilyId>();
+  usedFontIds.add(resolveFontId(design.font, data.type));
+  if (data.type === 'wordsearch') {
+    usedFontIds.add(design.gridFont ?? resolveGridFontId(design.font));
+  }
+  if (design.textStyles) {
+    for (const style of Object.values(design.textStyles)) {
+      if (style?.font) {
+        usedFontIds.add(resolveFontId(style.font, data.type));
+      }
+    }
+  }
+
+  const uniqueSpecs = Array.from(
+    new Set(Array.from(usedFontIds).map((id) => getFontOption(id).googleSpec))
+  );
+  if (uniqueSpecs.length === 0) return svg;
+
+  const cssParts = await Promise.all(uniqueSpecs.map((spec) => fetchEmbeddedFontCss(spec)));
+  const combinedCss = cssParts.filter(Boolean).join('\n');
+  if (!combinedCss.trim()) return svg;
+
+  const styleTag = `<style type="text/css"><![CDATA[\n${combinedCss}\n]]></style>`;
+  if (svg.includes('<defs>')) {
+    return svg.replace('<defs>', `<defs>${styleTag}`);
+  }
+  return svg.replace(/(<svg[^>]*>)/, `$1\n  <defs>${styleTag}</defs>`);
+}
+
+export async function downloadSvg(
+  data: PuzzleData,
+  design: DesignConfig,
+  filenameBase: string
+): Promise<void> {
+  const rawSvg = buildWorksheetSvg(data, design);
+  const svg = await embedUsedFontsInSvg(rawSvg, data, design);
   const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -477,7 +638,8 @@ export async function downloadPng(
   design: DesignConfig,
   filenameBase: string
 ): Promise<void> {
-  const svg = buildWorksheetSvg(data, design);
+  const rawSvg = buildWorksheetSvg(data, design);
+  const svg = await embedUsedFontsInSvg(rawSvg, data, design);
   const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(svgBlob);
 
