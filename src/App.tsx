@@ -102,6 +102,20 @@ export function App() {
     }
   }, [library]);
 
+  useEffect(() => {
+    const styleId = 'puzzle-studio-print-page';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+    const pageSizeToken = design.pageSize === 'letter' ? 'letter' : 'A4';
+    const orientationToken =
+      design.orientation === 'landscape' ? 'landscape' : 'portrait';
+    styleEl.textContent = `@media print { @page { size: ${pageSizeToken} ${orientationToken}; margin: 10mm; } }`;
+  }, [design.pageSize, design.orientation]);
+
   const handleSelectType = (nextType: ActivityType) => {
     latestActivityTypeRef.current = nextType;
     setActivityType(nextType);
@@ -298,9 +312,9 @@ export function App() {
         </div>
       )}
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6">
+      <main className="print-main flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6">
         {view === 'generator' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="print-layout-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="no-print lg:col-span-4 xl:col-span-3">
               <GeneratorPanel
                 activityType={activityType}
@@ -313,7 +327,7 @@ export function App() {
                 onRegenerate={handleRegenerate}
               />
             </div>
-            <div className="lg:col-span-8 xl:col-span-9">
+            <div className="print-canvas-col lg:col-span-8 xl:col-span-9">
               <WorksheetCanvas
                 data={puzzleData}
                 design={design}
@@ -324,7 +338,7 @@ export function App() {
         )}
 
         {view === 'editor' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="print-layout-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="no-print lg:col-span-4 xl:col-span-3">
               <DesignPanel
                 activityType={activityType}
@@ -334,7 +348,7 @@ export function App() {
                 onUpdateDesign={handleUpdateDesign}
               />
             </div>
-            <div className="lg:col-span-8 xl:col-span-9">
+            <div className="print-canvas-col lg:col-span-8 xl:col-span-9">
               <WorksheetCanvas
                 data={puzzleData}
                 design={design}

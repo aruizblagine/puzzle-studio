@@ -545,9 +545,33 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
         Math.min(40, Math.floor((580 / data.size) * design.cellScale))
       );
       const gridPx = baseCell * data.size;
+      const letterFontPx = Math.max(10, Math.round(baseCell * 0.48));
+
+      const maxPrintBoard = isPortrait
+        ? design.pageSize === 'letter'
+          ? 590
+          : 570
+        : 400;
+      const printCell = Math.min(
+        baseCell,
+        Math.max(11, Math.floor(maxPrintBoard / data.size))
+      );
+      const printGridPx = printCell * data.size;
+      const printFontPx = Math.max(8, Math.round(printCell * 0.48));
+
+      const wsBoardVars = {
+        '--board-cell': `${baseCell}px`,
+        '--board-font': `${letterFontPx}px`,
+        '--board-width': `${gridPx}px`,
+        '--board-height': `${gridPx}px`,
+        '--print-board-cell': `${printCell}px`,
+        '--print-board-font': `${printFontPx}px`,
+        '--print-board-width': `${printGridPx}px`,
+        '--print-board-height': `${printGridPx}px`,
+      } as React.CSSProperties;
 
       return (
-        <div className="flex justify-center py-2 overflow-x-auto">
+        <div className="print-scroll-reset flex justify-center py-2 overflow-x-auto">
           <div
             className={
               shape === 'square'
@@ -557,16 +581,17 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
             style={shape === 'square' ? { borderColor: palette.primary } : undefined}
           >
             <div
-              className="relative"
+              className="print-board-grid relative"
               style={{
-                width: `${gridPx}px`,
-                height: `${gridPx}px`,
+                ...wsBoardVars,
+                width: 'var(--board-width)',
+                height: 'var(--board-height)',
               }}
             >
               <div
                 className="grid"
                 style={{
-                  gridTemplateColumns: `repeat(${data.size}, ${baseCell}px)`,
+                  gridTemplateColumns: `repeat(${data.size}, var(--board-cell))`,
                   fontFamily: getCssFontFamily(
                     design.gridFont ?? resolveGridFontId(design.font)
                   ),
@@ -581,8 +606,8 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                           key={`${r}-${c}`}
                           aria-hidden="true"
                           style={{
-                            width: `${baseCell}px`,
-                            height: `${baseCell}px`,
+                            width: 'var(--board-cell)',
+                            height: 'var(--board-cell)',
                           }}
                         />
                       );
@@ -592,9 +617,9 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                         key={`${r}-${c}`}
                         className="flex items-center justify-center border font-semibold select-none tabular-nums bg-white"
                         style={{
-                          width: `${baseCell}px`,
-                          height: `${baseCell}px`,
-                          fontSize: `${Math.max(10, Math.round(baseCell * 0.48))}px`,
+                          width: 'var(--board-cell)',
+                          height: 'var(--board-cell)',
+                          fontSize: 'var(--board-font)',
                           borderColor:
                             shape === 'square' ? '#E2E8F0' : palette.border,
                           color: '#0F172A',
@@ -609,9 +634,7 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
 
               {design.showSolution && data.placements.length > 0 && (
                 <svg
-                  className="absolute inset-0 z-10 pointer-events-none"
-                  width={gridPx}
-                  height={gridPx}
+                  className="absolute inset-0 w-full h-full z-10 pointer-events-none"
                   viewBox={`0 0 ${data.size} ${data.size}`}
                 >
                   {data.placements.map((p, idx) => renderPlacementOverlay(p, idx))}
@@ -629,12 +652,36 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
         24,
         Math.min(40, Math.floor((480 / maxDim) * design.cellScale))
       );
+      const maxPrintW = isPortrait ? (design.pageSize === 'letter' ? 600 : 580) : 760;
+      const maxPrintH = isPortrait ? 560 : 400;
+      const printCell = Math.min(
+        cell,
+        Math.max(
+          14,
+          Math.floor(
+            Math.min(
+              maxPrintW / Math.max(data.cols, 1),
+              maxPrintH / Math.max(data.rows, 1)
+            )
+          )
+        )
+      );
+      const cwBoardVars = {
+        '--board-cell': `${cell}px`,
+        '--board-font': `${Math.round(cell * 0.48)}px`,
+        '--board-num-font': '9px',
+        '--print-board-cell': `${printCell}px`,
+        '--print-board-font': `${Math.max(9, Math.round(printCell * 0.48))}px`,
+        '--print-board-num-font': `${Math.max(7, Math.round(printCell * 0.24))}px`,
+      } as React.CSSProperties;
+
       return (
-        <div className="flex justify-center py-2 overflow-x-auto">
+        <div className="print-scroll-reset flex justify-center py-2 overflow-x-auto">
           <div
-            className="grid gap-0"
+            className="print-board-grid grid gap-0"
             style={{
-              gridTemplateColumns: `repeat(${data.cols}, ${cell}px)`,
+              ...cwBoardVars,
+              gridTemplateColumns: `repeat(${data.cols}, var(--board-cell))`,
             }}
           >
             {data.grid.map((row, r) =>
@@ -643,7 +690,10 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                   return (
                     <div
                       key={`${r}-${c}`}
-                      style={{ width: `${cell}px`, height: `${cell}px` }}
+                      style={{
+                        width: 'var(--board-cell)',
+                        height: 'var(--board-cell)',
+                      }}
                     />
                   );
                 }
@@ -655,15 +705,18 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                       design.borderStyle === 'rounded' ? 'rounded-[3px]' : ''
                     }`}
                     style={{
-                      width: `${cell}px`,
-                      height: `${cell}px`,
+                      width: 'var(--board-cell)',
+                      height: 'var(--board-cell)',
                       borderColor: palette.primary,
                     }}
                   >
                     {num !== null && (
                       <span
-                        className="absolute top-0.5 left-1 text-[9px] font-bold leading-none tabular-nums"
-                        style={{ color: palette.accent }}
+                        className="absolute top-0.5 left-1 font-bold leading-none tabular-nums"
+                        style={{
+                          color: palette.accent,
+                          fontSize: 'var(--board-num-font)',
+                        }}
                       >
                         {num}
                       </span>
@@ -672,7 +725,7 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                       <span
                         className="font-bold uppercase"
                         style={{
-                          fontSize: `${Math.round(cell * 0.48)}px`,
+                          fontSize: 'var(--board-font)',
                           color: palette.primary,
                         }}
                       >
@@ -693,12 +746,29 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
         32,
         Math.min(54, Math.floor((420 / data.size) * design.cellScale))
       );
+      const maxPrintBoard = isPortrait
+        ? design.pageSize === 'letter'
+          ? 580
+          : 560
+        : 400;
+      const printCell = Math.min(
+        cell,
+        Math.max(20, Math.floor(maxPrintBoard / data.size))
+      );
+      const sudokuVars = {
+        '--board-cell': `${cell}px`,
+        '--board-font': `${Math.round(cell * 0.46)}px`,
+        '--print-board-cell': `${printCell}px`,
+        '--print-board-font': `${Math.max(10, Math.round(printCell * 0.46))}px`,
+      } as React.CSSProperties;
+
       return (
-        <div className="flex justify-center py-2">
+        <div className="print-scroll-reset flex justify-center py-2">
           <div
-            className="grid bg-white border-2"
+            className="print-board-grid grid bg-white border-2"
             style={{
-              gridTemplateColumns: `repeat(${data.size}, ${cell}px)`,
+              ...sudokuVars,
+              gridTemplateColumns: `repeat(${data.size}, var(--board-cell))`,
               borderColor: palette.primary,
             }}
           >
@@ -715,9 +785,9 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
                     key={`${r}-${c}`}
                     className="flex items-center justify-center tabular-nums"
                     style={{
-                      width: `${cell}px`,
-                      height: `${cell}px`,
-                      fontSize: `${Math.round(cell * 0.46)}px`,
+                      width: 'var(--board-cell)',
+                      height: 'var(--board-cell)',
+                      fontSize: 'var(--board-font)',
                       fontWeight: isGiven ? 700 : 500,
                       backgroundColor: isGiven ? palette.surfaceTint : '#FFFFFF',
                       color: isGiven ? palette.primary : palette.accent,
@@ -744,17 +814,33 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
     const cell = Math.max(16, Math.min(34, Math.floor((460 / maxDim) * design.cellScale)));
     const w = data.cols * cell;
     const h = data.rows * cell;
+    const maxPrintW = isPortrait ? (design.pageSize === 'letter' ? 590 : 570) : 740;
+    const maxPrintH = isPortrait ? 560 : 400;
+    const printCell = Math.min(
+      cell,
+      Math.max(12, Math.floor(Math.min(maxPrintW / data.cols, maxPrintH / data.rows)))
+    );
+    const printW = data.cols * printCell;
+    const printH = data.rows * printCell;
     const pts = data.solutionPath
       .map((p) => `${p.col * cell + cell / 2},${p.row * cell + cell / 2}`)
       .join(' ');
 
     return (
-      <div className="flex justify-center py-2">
+      <div className="print-scroll-reset flex justify-center py-2">
         <svg
-          width={w + 4}
-          height={h + 4}
           viewBox={`-2 -2 ${w + 4} ${h + 4}`}
-          className="overflow-visible"
+          className="print-board-grid overflow-visible"
+          style={
+            {
+              '--board-width': `${w + 4}px`,
+              '--board-height': `${h + 4}px`,
+              '--print-board-width': `${printW + 4}px`,
+              '--print-board-height': `${printH + 4}px`,
+              width: 'var(--board-width)',
+              height: 'var(--board-height)',
+            } as React.CSSProperties
+          }
         >
           {design.showSolution && data.solutionPath.length > 1 && (
             <polyline
@@ -1132,7 +1218,7 @@ export const WorksheetCanvas: React.FC<WorksheetCanvasProps> = ({
       >
         <div
           aria-hidden="true"
-          className="absolute inset-0 z-0 pointer-events-none"
+          className="absolute inset-0 z-0 overflow-hidden pointer-events-none"
           style={getBackgroundLayerStyle(resolvedBg, 28)}
         >
           {resolvedBg.mode === 'image' && resolvedBg.imageDataUrl && (
